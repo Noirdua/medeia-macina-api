@@ -5,3 +5,16 @@ __pycache__/
 dist/
 build/
 api.config.json
+plugin_config_export.json
+medios.db*
+logs.db*
+.config_key
+Log/
+config_backups/
+
+.plugin-source/
+plugins/
+.env.example
+authtoken.secret
+telegram.session
+*.egg-info/

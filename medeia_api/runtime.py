@@ -18,6 +18,8 @@ def _looks_like_core(path: Optional[Path]) -> bool:
 
 
 def find_core_root() -> Optional[Path]:
+    if _looks_like_core(PACKAGE_ROOT):
+        return PACKAGE_ROOT
     for env_name in ("MEDEIA_ROOT", "MM_ROOT"):
         value = str(os.environ.get(env_name) or "").strip()
         if value:

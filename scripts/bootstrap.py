@@ -117,10 +117,15 @@ def run(cmd: list[str], quiet: bool = False, debug: bool = False, cwd: Optional[
 
 
 FALLBACK_REPO_URLS = (
+    "https://github.com/Noirdua/Medeia-Macina-API.git",
+    "http://100.115.180.25:3000/Nose/Medeia-Macina-API.git",
+)
+FALLBACK_CLI_REPO_URLS = (
     "https://github.com/Noirdua/Medeia-Macina.git",
     "http://100.115.180.25:3000/Nose/Medeia-Macina.git",
 )
-REPO_URL = str(os.environ.get("MM_REPO_URL") or "").strip()
+REPO_URL = str(os.environ.get("MM_API_REPO_URL") or os.environ.get("MM_REPO_URL") or "").strip()
+CLI_REPO_URL = str(os.environ.get("MM_CLI_REPO") or "").strip()
 HYDRUS_REPO_URL = "https://github.com/hydrusnetwork/hydrus.git"
 HYDRUS_WEB_GUI_REPO_URL = str(os.environ.get("MM_HYDRUS_WEB_GUI_REPO") or "").strip()
 MEDEIA_GUI_REPO_URL = str(os.environ.get("MM_MEDEIA_GUI_REPO") or "").strip()
@@ -626,6 +631,18 @@ def main() -> int:
         help="Folder name used when cloning Medeia-Macina-API next to the repo",
     )
     parser.add_argument(
+        "--medeia-cli-repo",
+        type=str,
+        default=None,
+        help="Local path or git URL for the Medios-Macina CLI frontend (or set MM_CLI_REPO)",
+    )
+    parser.add_argument(
+        "--medeia-cli-dest",
+        type=str,
+        default="Medios-Macina",
+        help="Folder name used when cloning the CLI frontend next to the API repo",
+    )
+    parser.add_argument(
         "--medeia-gui-repo",
         type=str,
         default=None,
@@ -682,31 +699,20 @@ def main() -> int:
         repo_root = None
 
     # DETECT REPOSITORY
-    # The installer lives in Medeia-Macina-API; the core backend/CLI checkout is
-    # Medios-Macina. Locate the core checkout before installing into it.
+    # Medeia-Macina-API is the core/backend and main installer repo.
     def _is_valid_mm_repo(p: Path | None) -> bool:
         if p is None: return False
-        return (p / "CLI.py").exists() and (p / "scripts").exists()
+        return (
+            (p / "pyproject.toml").exists()
+            and (p / "SYS").is_dir()
+            and (p / "medeia_api").is_dir()
+        )
 
     installer_root = script_dir.parent if script_path is not None else Path.cwd()
     is_in_repo = _is_valid_mm_repo(repo_root)
-    if not is_in_repo:
-        core_candidates: list[Path] = []
-        for env_name in ("MEDEIA_ROOT", "MM_CORE_REPO", "MM_ROOT"):
-            value = str(os.environ.get(env_name) or "").strip()
-            if value:
-                core_candidates.append(Path(os.path.expandvars(os.path.expanduser(value))).resolve())
-        core_candidates.extend([
-            installer_root.parent / "Medios-Macina",
-            installer_root / "Medios-Macina",
-            Path.cwd(),
-            Path.cwd() / "Medios-Macina",
-        ])
-        for candidate in core_candidates:
-            if _is_valid_mm_repo(candidate):
-                repo_root = candidate.resolve()
-                is_in_repo = True
-                break
+    if not is_in_repo and _is_valid_mm_repo(Path.cwd()):
+        repo_root = Path.cwd().resolve()
+        is_in_repo = True
 
     # If running from a pipe/standalone (Web Installer Mode), we force is_in_repo = False
     # so that Option 1 will always provide the path prompt rather than auto-detecting.
@@ -1125,12 +1131,17 @@ def main() -> int:
                 if not _clone_repo(value, api_dir, depth=1):
                     return False
         venv_py = _venv_python_path(venv_dir) or _find_target_venv_python(repo_root)
-        print(f"Installing Medeia API package from {api_dir}...")
-        run(
-            [str(venv_py), "-m", "pip", "install", "--no-deps", "-e", str(api_dir)],
-            quiet=args.quiet and not args.debug,
-            debug=args.debug,
-        )
+        try:
+            same_repo = api_dir.resolve() == repo_root.resolve()
+        except Exception:
+            same_repo = False
+        if not same_repo:
+            print(f"Installing Medeia API package from {api_dir}...")
+            run(
+                [str(venv_py), "-m", "pip", "install", "--no-deps", "-e", str(api_dir)],
+                quiet=args.quiet and not args.debug,
+                debug=args.debug,
+            )
         try:
             import json
 
@@ -1149,6 +1160,68 @@ def main() -> int:
             pass
         _enable_api_plugin_config(repo_root)
         print(f"Medeia API installed from: {api_dir}")
+        return True
+
+    def _resolve_medeia_cli_source() -> tuple[str, str] | None:
+        explicit = str(args.medeia_cli_repo or CLI_REPO_URL or "").strip()
+        if explicit:
+            expanded = Path(os.path.expandvars(os.path.expanduser(explicit)))
+            if expanded.exists():
+                return "local", str(expanded.resolve())
+            return "git", explicit
+        bases = []
+        if installer_root is not None:
+            bases.extend([installer_root.parent, installer_root])
+        bases.extend([Path.cwd(), Path.cwd().parent])
+        for base in bases:
+            candidate = base / "Medios-Macina"
+            if (candidate / "CLI.py").exists() and (candidate / "scripts" / "cli_entry.py").exists():
+                return "local", str(candidate.resolve())
+        try:
+            if sys.stdin.isatty():
+                print("\n[Medeia CLI Frontend]")
+                print("Path or git URL to the Medios-Macina CLI frontend checkout:")
+                answer = input("CLI frontend source: ").strip()
+                if answer:
+                    expanded = Path(os.path.expandvars(os.path.expanduser(answer)))
+                    if expanded.exists():
+                        return "local", str(expanded.resolve())
+                    return "git", answer
+        except (EOFError, KeyboardInterrupt):
+            pass
+        return None
+
+    def _install_medeia_cli_frontend() -> bool:
+        source = _resolve_medeia_cli_source()
+        if source is None:
+            print(
+                "Error: CLI frontend source not found. Pass --medeia-cli-repo PATH_OR_URL or set MM_CLI_REPO.",
+                file=sys.stderr,
+            )
+            return False
+        kind, value = source
+        if kind == "local":
+            cli_dir = Path(value)
+            if not (cli_dir / "CLI.py").exists() or not (cli_dir / "scripts" / "cli_entry.py").exists():
+                print(f"Error: {cli_dir} is not a Medios-Macina CLI checkout.", file=sys.stderr)
+                return False
+        else:
+            root_parent = installer_root.parent if installer_root else Path.cwd()
+            cli_dir = root_parent / args.medeia_cli_dest
+            if (cli_dir / "CLI.py").exists() and (cli_dir / ".git").exists():
+                run(["git", "-C", str(cli_dir), "pull", "--ff-only"], check=False)
+            elif not (cli_dir / "CLI.py").exists():
+                print(f"Cloning CLI frontend from {value} into {cli_dir}...")
+                if not _clone_repo(value, cli_dir, depth=1):
+                    return False
+        venv_py = _venv_python_path(venv_dir) or _find_target_venv_python(repo_root)
+        print(f"Installing CLI frontend from {cli_dir}...")
+        run(
+            [str(venv_py), "-m", "pip", "install", "--no-deps", "-e", str(cli_dir)],
+            quiet=args.quiet and not args.debug,
+            debug=args.debug,
+        )
+        print(f"CLI frontend installed from: {cli_dir}")
         return True
 
     def _install_medeia_gui_frontend(frontend_mode: str) -> bool:
@@ -1532,7 +1605,7 @@ def main() -> int:
     def _ensure_repo_available() -> bool:
         """Prompt for a clone location when running outside the repository."""
         nonlocal repo_root, script_dir, is_in_repo
-        repo_dir_name = "Medios-Macina"
+        repo_dir_name = "Medeia-Macina-API"
 
         # If we have already settled on a repository path in this session, skip.
         if is_in_repo and repo_root is not None:
@@ -2113,7 +2186,8 @@ def main() -> int:
             total_steps += 1
         if args.install_hydrus_web_gui:
             total_steps += 1
-        if frontend_mode in {"api", "gui", "both"}:
+        total_steps += 1
+        if frontend_mode in {"cli", "both"}:
             total_steps += 1
         if frontend_mode in {"gui", "both"}:
             total_steps += 1
@@ -2365,9 +2439,13 @@ def main() -> int:
             if not ok:
                 return 1
 
-        if frontend_mode in {"api", "gui", "both"}:
-            pb.update("Installing Medeia API package...")
-            if not _install_medeia_api_package():
+        pb.update("Installing Medeia API core...")
+        if not _install_medeia_api_package():
+            return 1
+
+        if frontend_mode in {"cli", "both"}:
+            pb.update("Installing CLI frontend...")
+            if not _install_medeia_cli_frontend():
                 return 1
 
         if frontend_mode in {"gui", "both"}:
@@ -2814,7 +2892,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
             if frontend_mode in {"cli", "both"}:
                 print("Launch command from terminal: mm")
                 print("Inside the app: .config")
-            if frontend_mode in {"api", "gui", "both"}:
+            if True:
                 if frontend_mode in {"cli", "both"}:
                     print("Start API: mm api --start")
                 else:

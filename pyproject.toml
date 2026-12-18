@@ -5,12 +5,60 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "medeia-macina-api"
 version = "1.0.0"
-description = "HTTP API service for Medeia-Macina"
+description = "Medeia-Macina core engine and HTTP API service"
 requires-python = ">=3.10,<3.15"
-dependencies = []
+license = {text = "MIT"}
+authors = [{name = "Medeia"}]
+keywords = ["media", "search", "management", "hydrus", "download", "api"]
+dependencies = [
+    "typer>=0.9.0",
+    "rich>=13.7.0",
+    "prompt-toolkit>=3.0.0",
+    "textual>=0.30.0",
+    "requests>=2.31.0",
+    "charset-normalizer>=3.2.0",
+    "certifi>=2024.12.0",
+    "httpx>=0.25.0",
+    "pypdf>=3.0.0",
+    "mutagen>=1.46.0",
+    "zstandard>=0.23.0",
+    "pypandoc-binary",
+    "Pillow>=10.0.0",
+    "ffmpeg-python>=0.2.0",
+    "lxml>=4.9.0",
+    "tqdm>=4.66.0",
+    "python-dateutil>=2.8.0",
+    "pycryptodome>=3.19.0",
+]
+
+[project.optional-dependencies]
+impersonate = ["curl_cffi>=0.7.0"]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-cov>=4.1.0",
+    "pytest-asyncio>=0.21.0",
+    "black>=23.11.0",
+    "flake8>=6.1.0",
+    "isort>=5.12.0",
+    "mypy>=1.7.0",
+    "pylint>=3.0.0",
+]
 
 [project.scripts]
 medeia-api = "medeia_api.__main__:main"
 
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["medeia_api*", "SYS*", "PluginCore*", "cmdlet*", "cmdnat*", "API*", "plugins*"]
+
 [tool.setuptools]
-packages = ["medeia_api"]
+include-package-data = true
+
+[tool.setuptools.package-data]
+SYS = ["*.json"]
+design = ["*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+addopts = "-v"

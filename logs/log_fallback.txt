@@ -1,0 +1,34 @@
+2026-02-15T03:45:25.828390Z [DEBUG] HTTP.download_direct_file: Error downloading file: [Errno 28] No space left on device
+2026-02-15T03:45:25.832478Z [DEBUG] logger.debug: DEBUG: Failed to download https://8sio2e.debrid.it/dl/4fdo51a9e6f/setup_reanimal_1.0_%2888717%29-2.bin: Error downloading file: [Errno 28] No space left on device
+2026-02-15T03:45:25.836385Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.840341Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.844189Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.848583Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.851845Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.855722Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.859823Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.863034Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.866349Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.869227Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.872636Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.876508Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.880508Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.883813Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.886676Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.890051Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.893317Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.896988Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.900583Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.904144Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.907377Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.910877Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.914160Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.917866Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.921258Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.924276Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.926874Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.931138Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-02-15T03:45:25.934891Z [DEBUG] database._log_worker_loop: Warning: Failed to write log entry (operational): disk I/O error
+2026-03-19T02:19:55.357780Z [DEBUG] logger.debug: DEBUG: [IPC] Sending: {"command": ["get_property", "user-data/medeia-pipeline-request"], "request_id": 95350}
+2026-04-30T20:16:03.727234Z [DEBUG] logger.debug: <rich:Panel>
+2026-05-22T23:06:38.397932Z [DEBUG] HTTP._debug_panel: [HTTP response] method=GET; url=http://100.115.180.25:45899/get_files/search_files?tags=%5B%22title%3Aalone%2A%22%5D&return_file_ids=true; status=200; elapsed=0:00:00.064249; content_length=13
