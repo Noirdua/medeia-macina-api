@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=65.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "medeia-macina-api"
+version = "1.0.0"
+description = "HTTP API service for Medeia-Macina"
+requires-python = ">=3.10,<3.15"
+dependencies = []
+
+[project.scripts]
+medeia-api = "medeia_api.__main__:main"
+
+[tool.setuptools]
+packages = ["medeia_api"]
