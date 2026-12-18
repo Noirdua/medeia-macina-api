@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
-DEFAULT_PLUGIN_SOURCE = ""
+DEFAULT_PLUGIN_SOURCE = "https://github.com/Noirdua/Medeia-Macina-Plugin.git"
 DEFAULT_PLUGIN_SOURCE_BRANCH = "main"
 
 

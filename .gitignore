@@ -13,7 +13,9 @@ Log/
 config_backups/
 
 .plugin-source/
-plugins/
+plugins/*
+!plugins/__init__.py
+!plugins/README.md
 .env.example
 authtoken.secret
 telegram.session

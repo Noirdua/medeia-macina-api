@@ -999,6 +999,19 @@ def main() -> int:
             "4": "both", "both": "both",
         }.get(answer, "cli")
 
+    def _ensure_plugins_package(root: Path) -> None:
+        try:
+            plugins_dir = root / "plugins"
+            plugins_dir.mkdir(parents=True, exist_ok=True)
+            init_py = plugins_dir / "__init__.py"
+            if not init_py.exists():
+                init_py.write_text(
+                    '"""Runtime plugin install directory. Plugins are not shipped in this repo."""\n',
+                    encoding="utf-8",
+                )
+        except Exception as exc:
+            print(f"Warning: could not prepare plugins package in {root}: {exc}", file=sys.stderr)
+
     def _enable_api_plugin_config(root: Path) -> bool:
         db_path = root / "medios.db"
         try:
@@ -1271,6 +1284,7 @@ def main() -> int:
         except Exception:
             pass
         _enable_api_plugin_config(repo_root)
+        _ensure_plugins_package(repo_root)
         print(f"Medeia API installed from: {api_dir}")
         return True
 
