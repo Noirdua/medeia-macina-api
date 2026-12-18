@@ -576,9 +576,10 @@ def _url_list(value: Any) -> List[str]:
 
 
 def _details_from_metadata(meta: Dict[str, Any], title: str = "Item Details") -> Dict[str, Any]:
-    fields = []
-    links = []
-    for label in ("Plugin", "Instance", "Path", "Hash", "Title", "Url", "Size", "Ext"):
+    ordered_labels = ("Plugin", "Instance", "Path", "Hash", "Title", "Url", "Size", "Ext")
+    field_by_label: Dict[str, Dict[str, Any]] = {}
+    links: List[Dict[str, str]] = []
+    for label in ordered_labels:
         value = None
         for key, candidate in meta.items():
             if str(key).lower() == label.lower() and candidate not in (None, ""):
@@ -591,6 +592,13 @@ def _details_from_metadata(meta: Dict[str, Any], title: str = "Item Details") ->
                 {"href": _hydrus_session_url(raw), "label": _strip_url_keys(raw)}
                 for raw in _raw_url_items(value)
             ]
+            if links:
+                field_by_label["Url"] = {
+                    "label": "Url",
+                    "value": links[0]["href"],
+                    "href": links[0]["href"],
+                    "links": links,
+                }
             continue
         if label.lower() == "path" and str(value).startswith("hydrus://"):
             continue
@@ -598,15 +606,48 @@ def _details_from_metadata(meta: Dict[str, Any], title: str = "Item Details") ->
             value = ", ".join(str(part) for part in value if str(part or "").strip())
         if label.lower() == "path" and str(value).lower().startswith(("http://", "https://")):
             raw_path = str(value)
-            fields.append({
+            field_by_label[label] = {
                 "label": label,
                 "value": _strip_url_keys(raw_path),
                 "href": _hydrus_session_url(raw_path),
-            })
+            }
             continue
-        fields.append({"label": label, "value": str(value)})
-    if links:
-        fields.append({"label": "Url", "value": links[0]["href"], "href": links[0]["href"], "links": links})
+        field_by_label[label] = {"label": label, "value": str(value)}
+
+    extras_by_after: Dict[str, List[Dict[str, Any]]] = {}
+    existing_labels = {key.lower() for key in field_by_label}
+    for extra in meta.get("_detail_extras") or []:
+        if isinstance(extra, dict):
+            extra_label = extra.get("label") or extra.get("name")
+            extra_value = extra.get("value")
+            extra_after = extra.get("after") or "Hash"
+        elif isinstance(extra, (list, tuple)) and len(extra) >= 2:
+            extra_label, extra_value = extra[0], extra[1]
+            extra_after = extra[2] if len(extra) > 2 else "Hash"
+        else:
+            continue
+        if extra_label is None or extra_value in (None, ""):
+            continue
+        label_text = str(extra_label).strip()
+        if not label_text or label_text.lower() in existing_labels:
+            continue
+        existing_labels.add(label_text.lower())
+        if isinstance(extra_value, (list, tuple)):
+            extra_value = ", ".join(str(part) for part in extra_value if str(part or "").strip())
+        extras_by_after.setdefault(str(extra_after or "Hash").lower(), []).append(
+            {"label": label_text, "value": str(extra_value)}
+        )
+
+    fields: List[Dict[str, Any]] = []
+    for label in ordered_labels:
+        field = field_by_label.get(label)
+        if field is not None:
+            fields.append(field)
+        for extra in extras_by_after.pop(label.lower(), []):
+            fields.append(extra)
+    for remaining in extras_by_after.values():
+        fields.extend(remaining)
+
     tags = meta.get("Tags") or meta.get("tags") or meta.get("tag") or []
     namespace_tags: List[str] = []
     freeform_tags: List[str] = []
@@ -2087,12 +2128,11 @@ def _show_item(item: Any, index: int) -> Dict[str, Any]:
             if backend is not None:
                 metadata = backend.get_metadata(file_hash) or {}
                 if isinstance(metadata, dict):
-                    if metadata.get("path"):
-                        enriched["path"] = metadata.get("path")
-                    if metadata.get("url"):
-                        enriched["url"] = metadata.get("url")
-                    if metadata.get("ext"):
-                        enriched["ext"] = metadata.get("ext")
+                    for key in ("path", "url", "ext", "mime", "file_id", "width", "height", "duration_ms"):
+                        value = metadata.get(key)
+                        if value in (None, "", []):
+                            continue
+                        enriched[key] = value
                     if metadata.get("size_bytes") or metadata.get("size"):
                         enriched["size_bytes"] = metadata.get("size_bytes") or metadata.get("size")
                 get_tag = getattr(backend, "get_tag", None)

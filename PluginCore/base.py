@@ -817,7 +817,11 @@ class Plugin(ABC):
             ok = bool(self.validate())
         except Exception as exc:
             return {"ok": False, "status": "error", "detail": str(exc)}
-        detail = "Configuration is complete." if ok else "Not configured."
+        detail = (
+            "Configuration is present, but this plugin does not provide a live connection test."
+            if ok
+            else "Not configured."
+        )
         try:
             missing = self.missing_required_config()
         except Exception:
@@ -828,7 +832,7 @@ class Plugin(ABC):
                 for field in missing
                 if isinstance(field, dict)
             )
-        return {"ok": ok, "status": "ok" if ok else "invalid", "detail": detail}
+        return {"ok": ok, "status": "unverified" if ok else "invalid", "detail": detail}
 
     def status_summary(self) -> Dict[str, Any]:
         """Return plugin-owned status details for startup/status views."""
