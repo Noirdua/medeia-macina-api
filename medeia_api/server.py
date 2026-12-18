@@ -1100,6 +1100,97 @@ def _save_api_config(body: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "plugin": _api_config_entry(load_config())}
 
 
+def plugin_source_info() -> Dict[str, Any]:
+    from SYS.config import load_config
+    from PluginCore.source import plugin_source_branch, plugin_source_url
+
+    config = load_config()
+    return {
+        "ok": True,
+        "source": plugin_source_url(config),
+        "branch": plugin_source_branch(config),
+    }
+
+
+def _apply_plugin_source_fields(config: Dict[str, Any], body: Dict[str, Any]) -> bool:
+    from SYS.config import save_config
+
+    changed = False
+    if "source" in body:
+        config["plugin_source"] = str(body.get("source") or "").strip()
+        changed = True
+    if "branch" in body:
+        branch = str(body.get("branch") or "").strip()
+        config["plugin_source_branch"] = branch or "main"
+        changed = True
+    if changed:
+        save_config(config)
+    return changed
+
+
+def save_plugin_source(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config
+
+    config = load_config()
+    _apply_plugin_source_fields(config, body)
+    return plugin_source_info()
+
+
+def available_plugin_catalog(body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    from SYS.config import load_config
+    from PluginCore.source import available_plugins
+
+    body = body if isinstance(body, dict) else {}
+    config = load_config()
+    _apply_plugin_source_fields(config, body)
+    config = load_config()
+    rows = available_plugins(config)
+    result = plugin_source_info()
+    result["plugins"] = rows
+    return result
+
+
+def install_plugin_catalog(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config
+    from PluginCore.source import available_plugins, install_from_catalog
+
+    body = body if isinstance(body, dict) else {}
+    raw_names = body.get("names")
+    if isinstance(raw_names, str):
+        raw_names = [raw_names]
+    names: List[str] = []
+    seen: set[str] = set()
+    for item in raw_names if isinstance(raw_names, (list, tuple)) else []:
+        name = str(item or "").strip()
+        key = name.lower()
+        if name and key not in seen:
+            seen.add(key)
+            names.append(name)
+    if not names:
+        raise ValueError("Choose at least one plugin to install.")
+    if len(names) > 100:
+        raise ValueError("Too many plugins requested at once.")
+    config = load_config()
+    _apply_plugin_source_fields(config, body)
+    config = load_config()
+    results = install_from_catalog(names, config, force=bool(body.get("force")))
+    try:
+        from PluginCore.registry import refresh_discovered_plugins
+
+        refresh_discovered_plugins()
+    except Exception:
+        pass
+    result = plugin_source_info()
+    result["ok"] = all(bool(row.get("ok")) for row in results)
+    result["results"] = results
+    result["plugins"] = plugin_config_catalog().get("plugins", [])
+    try:
+        result["available"] = available_plugins(config)
+    except Exception:
+        result["available"] = []
+    return result
+
+
 def plugin_config_catalog() -> Dict[str, Any]:
     from SYS.config import load_config
     from PluginCore.registry import REGISTRY
@@ -2094,6 +2185,31 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, plugin_config_catalog())
             return
+        if path == "/plugins/source":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._send(200, plugin_source_info())
+            return
+        if path == "/plugins/available":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            try:
+                from urllib.parse import parse_qs
+
+                params = parse_qs(parsed_url.query)
+                body = {}
+                if "source" in params:
+                    body["source"] = (params.get("source") or [""])[0]
+                if "branch" in params:
+                    body["branch"] = (params.get("branch") or [""])[0]
+                self._send(200, available_plugin_catalog(body))
+            except ValueError as exc:
+                self._send(400, {"ok": False, "error": str(exc)})
+            except Exception as exc:
+                self._send(500, {"ok": False, "error": str(exc)})
+            return
         if path == "/file":
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Bad token"})
@@ -2128,7 +2244,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
-        if path not in {"/probe", "/run", "/select", "/tags", "/pipe", "/shutdown", "/history", "/plugins/config", "/token"}:
+        if path not in {
+            "/probe",
+            "/run",
+            "/select",
+            "/tags",
+            "/pipe",
+            "/shutdown",
+            "/history",
+            "/plugins/config",
+            "/plugins/source",
+            "/plugins/available",
+            "/plugins/install",
+            "/token",
+        }:
             self._send(404, {"ok": False, "error": "Not found"})
             return
         if not self._authorized():
@@ -2161,6 +2290,15 @@ class Handler(BaseHTTPRequestHandler):
                         return
             if path == "/plugins/config":
                 self._send(200, save_plugin_config(body))
+                return
+            if path == "/plugins/source":
+                self._send(200, save_plugin_source(body))
+                return
+            if path == "/plugins/available":
+                self._send(200, available_plugin_catalog(body))
+                return
+            if path == "/plugins/install":
+                self._send(200, install_plugin_catalog(body))
                 return
             if path == "/token":
                 self._send(200, update_api_token(body))
