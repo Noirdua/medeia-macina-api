@@ -805,6 +805,31 @@ class Plugin(ABC):
         _ = table_type
         return None
 
+    def test_connection(
+        self,
+        *,
+        instance: Optional[str] = None,
+        values: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Plugin-owned connectivity/credential check for settings UIs."""
+        _ = instance, values
+        try:
+            ok = bool(self.validate())
+        except Exception as exc:
+            return {"ok": False, "status": "error", "detail": str(exc)}
+        detail = "Configuration is complete." if ok else "Not configured."
+        try:
+            missing = self.missing_required_config()
+        except Exception:
+            missing = []
+        if not ok and missing:
+            detail = "Missing: " + ", ".join(
+                str(field.get("label") or field.get("key") or "")
+                for field in missing
+                if isinstance(field, dict)
+            )
+        return {"ok": ok, "status": "ok" if ok else "invalid", "detail": detail}
+
     def status_summary(self) -> Dict[str, Any]:
         """Return plugin-owned status details for startup/status views."""
 

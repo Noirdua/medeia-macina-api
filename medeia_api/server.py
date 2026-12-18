@@ -1315,6 +1315,85 @@ def start_plugin_install(body: Dict[str, Any]) -> Dict[str, Any]:
     return snapshot
 
 
+def _test_api_plugin_config(values: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config
+
+    config = load_config()
+    entry = _api_config_entry(config)
+    merged = dict(entry.get("values") or {})
+    for raw_key, raw_value in values.items():
+        key = str(raw_key or "").strip().lower()
+        for existing in list(merged.keys()):
+            if str(existing).strip().lower() == key:
+                merged[existing] = raw_value
+                break
+        else:
+            merged[key] = raw_value
+    host = str(merged.get("host") or "").strip()
+    port_raw = merged.get("port")
+    try:
+        port = int(port_raw)
+    except (TypeError, ValueError):
+        port = 0
+    enabled = bool(merged.get("enabled"))
+    errors = []
+    if not host:
+        errors.append("Host is required.")
+    if port < 1 or port > 65535:
+        errors.append("Port must be between 1 and 65535.")
+    if not enabled:
+        errors.append("API plugin is not enabled.")
+    if errors:
+        return {"ok": False, "plugin": "api", "status": "error", "detail": " ".join(errors)}
+    return {
+        "ok": True,
+        "plugin": "api",
+        "status": "ok",
+        "detail": f"API settings look valid (http://{host}:{port}/status).",
+    }
+
+
+def test_plugin_config(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config
+    from PluginCore.registry import REGISTRY
+
+    body = body if isinstance(body, dict) else {}
+    plugin_name = str(body.get("plugin") or "").strip()
+    if not plugin_name:
+        raise ValueError("Plugin name is required.")
+    instance = str(body.get("instance") or "").strip() or None
+    values = body.get("values") if isinstance(body.get("values"), dict) else {}
+    if plugin_name.lower() == "api":
+        return _test_api_plugin_config(values)
+    info = REGISTRY.get(plugin_name)
+    if info is None:
+        raise ValueError(f"Unknown plugin: {plugin_name}")
+    try:
+        plugin_obj = info.plugin_class(load_config())
+        tester = getattr(plugin_obj, "test_connection", None)
+        if callable(tester):
+            try:
+                result = tester(instance=instance, values=values)
+            except TypeError:
+                result = tester()
+        else:
+            result = plugin_obj.test_connection(instance=instance, values=values)
+    except Exception as exc:
+        result = {"ok": False, "detail": str(exc)}
+    if isinstance(result, bool):
+        result = {"ok": result}
+    if not isinstance(result, dict):
+        result = {"ok": False, "detail": str(result or "Connection test failed.")}
+    normalized = dict(result)
+    normalized["ok"] = bool(normalized.get("ok"))
+    normalized.setdefault("plugin", str(info.canonical_name or plugin_name))
+    normalized.setdefault("status", "ok" if normalized["ok"] else "error")
+    normalized.setdefault("detail", "Connection successful." if normalized["ok"] else "Connection failed.")
+    if instance:
+        normalized.setdefault("instance", instance)
+    return normalized
+
+
 def plugin_config_catalog() -> Dict[str, Any]:
     from SYS.config import load_config
     from PluginCore.registry import REGISTRY
@@ -2386,6 +2465,7 @@ class Handler(BaseHTTPRequestHandler):
             "/plugins/source",
             "/plugins/available",
             "/plugins/install",
+            "/plugins/test",
             "/token",
         }:
             self._send(404, {"ok": False, "error": "Not found"})
@@ -2429,6 +2509,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/plugins/install":
                 self._send(200, start_plugin_install(body))
+                return
+            if path == "/plugins/test":
+                self._send(200, test_plugin_config(body))
                 return
             if path == "/token":
                 self._send(200, update_api_token(body))
