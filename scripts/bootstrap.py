@@ -3055,12 +3055,18 @@ exit $exitCode
             if frontend_mode in {"cli", "both"}:
                 print("Launch command from terminal: mm")
                 print("Inside the app: .config")
-            if True:
-                if frontend_mode in {"cli", "both"}:
-                    print("Start API: mm api --start")
-                else:
-                    api_py = _venv_python_path(venv_dir) or Path(sys.executable)
-                    print(f"Start API: \"{api_py}\" -m medeia_api")
+            api_py = _venv_python_path(venv_dir) or Path(sys.executable)
+            api_dir = repo_root.resolve()
+            if frontend_mode in {"cli", "both"}:
+                print("Start API: mm api --start")
+            else:
+                print("Start API (foreground):")
+                print(f"  \"{api_py}\" \"{api_dir / 'run_api.py'}\"")
+                print("Start API (background):")
+                print(f"  \"{api_py}\" \"{api_dir / 'run_api.py'}\" --start")
+                print("Stop API:")
+                print(f"  \"{api_py}\" \"{api_dir / 'run_api.py'}\" --stop")
+                print("Or from the API folder: python run_api.py --start")
             print()
         return 0
 

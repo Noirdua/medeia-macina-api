@@ -6,6 +6,7 @@ This repo is the core engine and HTTP API service for Medeia-Macina.
 
 | Path | Role |
 |---|---|
+| `run_api.py` | Easy API launcher (`--start`, `--status`, `--stop`, or foreground) |
 | `medeia_api/` | HTTP API service (`server.py`, `client.py`, `runtime.py`, `__main__.py`) |
 | `SYS/` | Config, SQLite, pipeline executor/state, result tables, logging, utils |
 | `PluginCore/` | Plugin loading, `Plugin`/`SearchResult`, backend registry |
