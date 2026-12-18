@@ -27,6 +27,21 @@ _PIPELINE_LOCK = threading.Lock()
 _PROFILE_CACHE: Dict[str, Dict[str, Any]] = {}
 _SHARED_PIPELINE_STATE: Any = None
 _PIPELINE_STATE_LOCK = threading.Lock()
+_PLUGIN_INSTALL_LOCK = threading.Lock()
+_PLUGIN_INSTALL_STATE: Dict[str, Any] = {
+    "running": False,
+    "total": 0,
+    "completed": 0,
+    "current": "",
+    "phase": "",
+    "results": [],
+    "available": [],
+    "plugins": [],
+    "error": "",
+    "install_ok": True,
+    "started": 0.0,
+    "finished": 0.0,
+}
 
 
 class _JobLogStream:
@@ -1150,9 +1165,107 @@ def available_plugin_catalog(body: Optional[Dict[str, Any]] = None) -> Dict[str,
     return result
 
 
-def install_plugin_catalog(body: Dict[str, Any]) -> Dict[str, Any]:
+def _plugin_install_update(**updates: Any) -> None:
+    with _PLUGIN_INSTALL_LOCK:
+        _PLUGIN_INSTALL_STATE.update(updates)
+
+
+def plugin_install_status() -> Dict[str, Any]:
+    import copy
+
+    with _PLUGIN_INSTALL_LOCK:
+        snapshot = copy.deepcopy(_PLUGIN_INSTALL_STATE)
+    snapshot["ok"] = True
+    return snapshot
+
+
+def _plugin_install_worker(names: List[str], force: bool) -> None:
+    import copy
+
     from SYS.config import load_config
-    from PluginCore.source import available_plugins, install_from_catalog
+    from PluginCore.source import available_plugins, install_from_catalog, sync_plugin_source
+
+    results: List[Dict[str, Any]] = []
+    all_ok = True
+    try:
+        config = load_config()
+        root = sync_plugin_source(config)
+        _plugin_install_update(phase="Plugin repository synced.")
+        for index, name in enumerate(names):
+            _plugin_install_update(current=name, phase=f"Installing {name}...", completed=index)
+
+            def progress(message: str, _name: str = name) -> None:
+                _plugin_install_update(current=_name, phase=str(message or f"Installing {_name}..."))
+
+            try:
+                rows = install_from_catalog(
+                    [name],
+                    config,
+                    source_root=root,
+                    force=force,
+                    progress=progress,
+                )
+            except Exception as exc:
+                rows = [
+                    {
+                        "name": name,
+                        "ok": False,
+                        "status": "fail",
+                        "from": "",
+                        "to": "",
+                        "source": "",
+                        "detail": str(exc),
+                    }
+                ]
+            if not rows or not all(bool(row.get("ok")) for row in rows):
+                all_ok = False
+            results.extend(rows)
+            try:
+                from PluginCore.registry import refresh_discovered_plugins
+
+                refresh_discovered_plugins()
+            except Exception:
+                pass
+            _plugin_install_update(
+                results=copy.deepcopy(results),
+                completed=index + 1,
+                phase=f"Finished {name}.",
+            )
+        try:
+            available = available_plugins(config)
+        except Exception:
+            available = []
+        try:
+            plugins = plugin_config_catalog().get("plugins", [])
+        except Exception:
+            plugins = []
+        _plugin_install_update(
+            running=False,
+            total=len(names),
+            completed=len(names),
+            current="",
+            phase="Complete." if all_ok else "Finished with errors.",
+            results=copy.deepcopy(results),
+            available=copy.deepcopy(available),
+            plugins=copy.deepcopy(plugins),
+            install_ok=bool(all_ok),
+            error="",
+            finished=time.time(),
+        )
+    except Exception as exc:
+        _plugin_install_update(
+            running=False,
+            current="",
+            phase="Failed.",
+            error=str(exc),
+            results=copy.deepcopy(results),
+            install_ok=False,
+            finished=time.time(),
+        )
+
+
+def start_plugin_install(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config
 
     body = body if isinstance(body, dict) else {}
     raw_names = body.get("names")
@@ -1172,23 +1285,34 @@ def install_plugin_catalog(body: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("Too many plugins requested at once.")
     config = load_config()
     _apply_plugin_source_fields(config, body)
-    config = load_config()
-    results = install_from_catalog(names, config, force=bool(body.get("force")))
-    try:
-        from PluginCore.registry import refresh_discovered_plugins
-
-        refresh_discovered_plugins()
-    except Exception:
-        pass
-    result = plugin_source_info()
-    result["ok"] = all(bool(row.get("ok")) for row in results)
-    result["results"] = results
-    result["plugins"] = plugin_config_catalog().get("plugins", [])
-    try:
-        result["available"] = available_plugins(config)
-    except Exception:
-        result["available"] = []
-    return result
+    with _PLUGIN_INSTALL_LOCK:
+        if _PLUGIN_INSTALL_STATE.get("running"):
+            raise ValueError("Another plugin installation is already running.")
+        _PLUGIN_INSTALL_STATE.clear()
+        _PLUGIN_INSTALL_STATE.update({
+            "running": True,
+            "total": len(names),
+            "completed": 0,
+            "current": names[0],
+            "phase": f"Starting installation for {names[0]}...",
+            "results": [],
+            "available": [],
+            "plugins": [],
+            "error": "",
+            "install_ok": True,
+            "started": time.time(),
+            "finished": 0.0,
+        })
+        thread = threading.Thread(
+            target=_plugin_install_worker,
+            args=(list(names), bool(body.get("force"))),
+            name="medeia-plugin-install",
+            daemon=True,
+        )
+        thread.start()
+    snapshot = plugin_install_status()
+    snapshot["started_request"] = True
+    return snapshot
 
 
 def plugin_config_catalog() -> Dict[str, Any]:
@@ -2210,6 +2334,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._send(500, {"ok": False, "error": str(exc)})
             return
+        if path == "/plugins/install/status":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._send(200, plugin_install_status())
+            return
         if path == "/file":
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Bad token"})
@@ -2298,7 +2428,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, available_plugin_catalog(body))
                 return
             if path == "/plugins/install":
-                self._send(200, install_plugin_catalog(body))
+                self._send(200, start_plugin_install(body))
                 return
             if path == "/token":
                 self._send(200, update_api_token(body))

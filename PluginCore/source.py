@@ -8,8 +8,10 @@ import shutil
 import stat
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
+
+from SYS.hidden_subprocess import hidden_subprocess_kwargs
 
 DEFAULT_PLUGIN_SOURCE = "https://github.com/Noirdua/Medeia-Macina-Plugin.git"
 DEFAULT_PLUGIN_SOURCE_BRANCH = "main"
@@ -94,6 +96,7 @@ def _run_git(args: Sequence[str], *, cwd: Optional[Path] = None) -> str:
         cwd=str(cwd) if cwd is not None else None,
         capture_output=True,
         text=True,
+        **hidden_subprocess_kwargs(),
     )
     if completed.returncode != 0:
         detail = str(completed.stderr or completed.stdout or "").strip()
@@ -421,15 +424,50 @@ def missing_plugin_depends(
     return missing
 
 
-def install_plugin_dependencies(plugin_path: Path) -> Dict[str, Any]:
+def _run_playwright_browser_install() -> subprocess.CompletedProcess:
+    kwargs = {
+        "check": False,
+        "capture_output": True,
+        "text": True,
+        **hidden_subprocess_kwargs(),
+    }
+    try:
+        from playwright._impl._driver import compute_driver_executable, get_driver_env
+
+        driver_executable, driver_cli = compute_driver_executable()
+        return subprocess.run(
+            [str(driver_executable), str(driver_cli), "install", "chromium"],
+            env=get_driver_env(),
+            **kwargs,
+        )
+    except Exception:
+        return subprocess.run(
+            [sys.executable, "-m", "playwright", "install", "chromium"],
+            **kwargs,
+        )
+
+
+def install_plugin_dependencies(
+    plugin_path: Path,
+    progress: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
     requirements = read_plugin_requires(plugin_path)
     system_requires = read_plugin_system_requires(plugin_path)
     if not requirements and not system_requires:
         return {"ok": True, "detail": ""}
     from SYS.optional_deps import _pip_install
 
+    def emit(message: str) -> None:
+        if progress is None:
+            return
+        try:
+            progress(str(message))
+        except Exception:
+            pass
+
     ok, detail = True, ""
     if requirements:
+        emit(f"Installing Python requirements for {plugin_path.name}...")
         ok, detail = _pip_install(requirements)
     extra = ""
     joined = " ".join(requirements).lower()
@@ -437,19 +475,16 @@ def install_plugin_dependencies(plugin_path: Path) -> Dict[str, Any]:
         if tool == "deno":
             from SYS.optional_deps import ensure_deno
 
+            emit("Installing Deno runtime...")
             deno_ok, deno_detail = ensure_deno()
             extra += f"; {deno_detail}"
             if not deno_ok:
                 ok = False
                 detail = (detail + "\n" + deno_detail).strip()
     if ok and "playwright" in joined:
+        emit("Installing Playwright Chromium browser (download may take a few minutes)...")
         try:
-            proc = subprocess.run(
-                [sys.executable, "-m", "playwright", "install", "chromium"],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
+            proc = _run_playwright_browser_install()
             if proc.returncode != 0:
                 extra = " (playwright browsers failed)"
                 ok = False
@@ -602,8 +637,17 @@ def install_from_catalog(
     *,
     source_root: Optional[Path] = None,
     force: bool = False,
+    progress: Optional[Callable[[str], None]] = None,
 ) -> List[Dict[str, Any]]:
     from PluginCore.registry import refresh_local_plugin
+
+    def emit(message: str) -> None:
+        if progress is None:
+            return
+        try:
+            progress(str(message))
+        except Exception:
+            pass
 
     root = source_root if source_root is not None else sync_plugin_source(config)
     source_label = str(root)
@@ -614,6 +658,7 @@ def install_from_catalog(
         name = str(raw or "").strip()
         if not name:
             continue
+        emit(f"Preparing {name}...")
         src = catalog.get(name.lower())
         from_label = source_label
         if src is not None:
@@ -647,7 +692,8 @@ def install_from_catalog(
             if not same:
                 _copy_plugin(src, dest)
                 refresh_local_plugin(dest.stem if dest.is_file() else dest.name)
-                deps = install_plugin_dependencies(dest)
+                emit(f"Installing dependencies for {name}...")
+                deps = install_plugin_dependencies(dest, progress=progress)
             if not existed:
                 status = "installed"
                 detail = f"installed {src_ver or 'ok'}"

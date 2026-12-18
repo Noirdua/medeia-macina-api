@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from SYS.hidden_subprocess import hidden_subprocess_kwargs
 from SYS.logger import log
 from SYS.rich_display import stdout_console
 
@@ -93,6 +94,7 @@ def _pip_install(requirements: List[str]) -> Tuple[bool, str]:
             check=False,
             capture_output=True,
             text=True,
+            **hidden_subprocess_kwargs(),
         )
         if proc.returncode == 0:
             importlib.invalidate_caches()
@@ -156,6 +158,7 @@ def ensure_deno(version: Optional[str] = None) -> Tuple[bool, str]:
                 check=False,
                 capture_output=True,
                 text=True,
+                **hidden_subprocess_kwargs(),
             )
         else:
             if version:
@@ -168,6 +171,7 @@ def ensure_deno(version: Optional[str] = None) -> Tuple[bool, str]:
                 check=False,
                 capture_output=True,
                 text=True,
+                **hidden_subprocess_kwargs(),
             )
         if proc.returncode != 0:
             return False, (proc.stderr or proc.stdout or "deno install failed").strip()
