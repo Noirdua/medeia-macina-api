@@ -41,7 +41,7 @@ Optional flags:
   --deno-version     Pin a specific Deno version to install (e.g., v1.34.3)
   --upgrade-pip      Upgrade pip, setuptools, and wheel before installing deps
   --check-install    Verify that the 'mm' command was installed correctly
-  --repo-url         Git URL of the Medios-Macina source used to fetch helper scripts
+  --repo-url         Git URL of the Medeia-Macina-API source used to fetch helper scripts
   --debug            Show detailed diagnostic information during installation
   --quiet            Suppress output (used internally by platform scripts)
 """
@@ -73,7 +73,7 @@ def _ensure_interactive_stdin() -> None:
                 sys.stdin = new_stdin
             else:
                 sys.stdin = open("/dev/tty", "r")
-            
+
             # Flush existing buffers to ensure clean state
             if hasattr(sys.stdin, 'flush'):
                 sys.stdin.flush()
@@ -85,10 +85,10 @@ def _ensure_interactive_stdin() -> None:
 def run(cmd: list[str], quiet: bool = False, debug: bool = False, cwd: Optional[Path] = None, env: Optional[dict[str, str]] = None, check: bool = True) -> subprocess.CompletedProcess:
     if debug:
         print(f"\n> {' '.join(cmd)}")
-    
+
     # Create a copy of the environment to potentially modify it for pip
     run_env = env.copy() if env is not None else os.environ.copy()
-    
+
     # If we are running a python command, ensure we don't leak user site-packages
     # which can cause "ModuleNotFoundError: No module named 'attr'" errors in recent pip/rich,
     # and ensures we only use packages installed in our venv.
@@ -102,8 +102,8 @@ def run(cmd: list[str], quiet: bool = False, debug: bool = False, cwd: Optional[
 
     if quiet and not debug:
         return subprocess.run(
-            cmd, 
-            stdout=subprocess.DEVNULL, 
+            cmd,
+            stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             cwd=str(cwd) if cwd else None,
             env=run_env,
@@ -124,6 +124,9 @@ FALLBACK_CLI_REPO_URLS = (
     "https://github.com/Noirdua/Medeia-Macina.git",
     "http://100.115.180.25:3000/Nose/Medeia-Macina.git",
 )
+FALLBACK_GUI_REPO_URLS = (
+    "https://github.com/Noirdua/medeia-macina-gui.git",
+)
 REPO_URL = str(os.environ.get("MM_API_REPO_URL") or os.environ.get("MM_REPO_URL") or "").strip()
 CLI_REPO_URL = str(os.environ.get("MM_CLI_REPO") or "").strip()
 HYDRUS_REPO_URL = "https://github.com/hydrusnetwork/hydrus.git"
@@ -133,7 +136,7 @@ MEDEIA_API_REPO_URL = str(os.environ.get("MM_MEDEIA_API_REPO") or "").strip()
 
 
 def repo_url_candidates() -> list[str]:
-    """Git URLs to try for Medios-Macina helper sources (explicit override wins)."""
+    """Git URLs to try for Medeia-Macina-API helper sources (explicit override wins)."""
     override = str(REPO_URL or "").strip()
     if override:
         return [override]
@@ -210,7 +213,7 @@ class ProgressBar:
 
 
 LOGO = r"""
- ███╗   ███╗███████╗██████╗ ███████╗██╗ █████╗     ███╗   ███╗ █████╗  ██████╗██╗███╗   ██╗ █████╗ 
+ ███╗   ███╗███████╗██████╗ ███████╗██╗ █████╗     ███╗   ███╗ █████╗  ██████╗██╗███╗   ██╗ █████╗
  ████╗ ████║██╔════╝██╔══██╗██╔════╝██║██╔══██╗    ████╗ ████║██╔══██╗██╔════╝██║████╗  ██║██╔══██╗
  ██╔████╔██║█████╗  ██║  ██║█████╗  ██║███████║    ██╔████╔██║███████║██║     ██║██╔██╗ ██║███████║
  ██║╚██╔╝██║██╔══╝  ██║  ██║██╔══╝  ██║██╔══██║    ██║╚██╔╝██║██╔══██║██║     ██║██║╚██╗██║██╔══██║
@@ -316,7 +319,7 @@ def _build_playwright_install_cmd(browsers: str | None) -> list[str]:
     - If browsers is None or empty: default to install Chromium only (headless).
     - If browsers contains 'all': install all engines by running 'playwright install' with no extra args.
     - Otherwise, validate entries and return a command that installs the named engines.
-    
+
     The --with-deps flag is NOT used because:
       1. The project already includes ffmpeg (in MPV/ffmpeg)
       2. Most system dependencies should already be available
@@ -356,11 +359,11 @@ def _check_mpv_installed() -> bool:
 
 def _install_mpv() -> int:
     """Install MPV player for the current platform.
-    
+
     Returns exit code 0 on success, non-zero otherwise.
     """
     system = platform.system().lower()
-    
+
     try:
         if system == "windows":
             # Windows: use winget (built-in package manager)
@@ -421,7 +424,7 @@ def _install_mpv() -> int:
         if shutil.which("mpv"):
             print(f"MPV installed at: {shutil.which('mpv')}")
             return 0
-        
+
         print("MPV installation completed but 'mpv' not found in PATH.", file=sys.stderr)
         return 1
     except subprocess.CalledProcessError as exc:
@@ -491,7 +494,7 @@ def main() -> int:
     _ensure_interactive_stdin()
 
     parser = argparse.ArgumentParser(
-        description="Bootstrap Medios-Macina: install deps and Playwright browsers"
+        description="Bootstrap Medeia-Macina: install the API core and optional CLI/GUI frontends"
     )
     parser.add_argument(
         "--skip-deps",
@@ -628,19 +631,19 @@ def main() -> int:
         "--medeia-api-dest",
         type=str,
         default="Medeia-Macina-API",
-        help="Folder name used when cloning Medeia-Macina-API next to the repo",
+        help="Folder name or path used when cloning Medeia-Macina-API (default: Medeia-Macina-API)",
     )
     parser.add_argument(
         "--medeia-cli-repo",
         type=str,
         default=None,
-        help="Local path or git URL for the Medios-Macina CLI frontend (or set MM_CLI_REPO)",
+        help="Local path or git URL for the Medeia-Macina-CLI frontend (or set MM_CLI_REPO)",
     )
     parser.add_argument(
         "--medeia-cli-dest",
         type=str,
-        default="Medios-Macina",
-        help="Folder name used when cloning the CLI frontend next to the API repo",
+        default="Medeia-Macina-CLI",
+        help="Folder name or path used when cloning the CLI frontend (default: Medeia-Macina-CLI)",
     )
     parser.add_argument(
         "--medeia-gui-repo",
@@ -651,8 +654,8 @@ def main() -> int:
     parser.add_argument(
         "--medeia-gui-dest",
         type=str,
-        default="Medeia-Gui",
-        help="Folder name used when cloning Medeia GUI next to the repo (default: Medeia-Gui)",
+        default="Medeia-Macina-Gui",
+        help="Folder name or path used when cloning Medeia GUI (default: Medeia-Macina-Gui)",
     )
     parser.add_argument(
         "--skip-gui-npm",
@@ -674,7 +677,7 @@ def main() -> int:
         "--repo-url",
         type=str,
         default=None,
-        help="Medios-Macina core git URL (default: $MM_REPO_URL or built-in fallbacks)",
+        help="Medeia-Macina-API core git URL (default: $MM_API_REPO_URL / $MM_REPO_URL or built-in fallbacks)",
     )
     args = parser.parse_args()
 
@@ -738,7 +741,7 @@ def main() -> int:
         """Return True if the project appears installed into the local .venv."""
         if repo_root is None:
             return False
-            
+
         vdir = repo_root / ".venv"
         py = _venv_python_path(vdir)
         if py is None:
@@ -746,7 +749,7 @@ def main() -> int:
         try:
             # We use the global run() with check=False to avoid raising CalledProcessError
             # when the package is not found (which returns exit code 1).
-            res = run([str(py), "-m", "pip", "show", "medeia-macina"], quiet=True, check=False)
+            res = run([str(py), "-m", "pip", "show", "medeia-macina-api"], quiet=True, check=False)
             return res.returncode == 0
         except Exception:
             return False
@@ -912,7 +915,7 @@ def main() -> int:
     def _update_config_value(root: Path, key: str, value: str) -> bool:
         db_path = root / "medios.db"
         config_path = root / "config.conf"
-        
+
         # Try database first
         if db_path.exists():
             try:
@@ -920,14 +923,14 @@ def main() -> int:
                 with sqlite3.connect(str(db_path), timeout=30.0) as conn:
                     conn.row_factory = sqlite3.Row
                     cur = conn.cursor()
-                    
+
                     # Find all existing hydrusnetwork instance names
                     cur.execute(
                         "SELECT DISTINCT item_name FROM config WHERE category='plugin' AND subtype='hydrusnetwork'"
                     )
                     rows = cur.fetchall()
                     item_names = [r[0] for r in rows if r[0]]
-                    
+
                     if not item_names:
                         # Only create if none exist. Use a sensible name from the path if possible.
                         # We don't have the hydrus_path here easily, but we can try to find it.
@@ -947,7 +950,7 @@ def main() -> int:
                             "INSERT OR REPLACE INTO config (category, subtype, item_name, key, value) VALUES (?, ?, ?, ?, ?)",
                             ('plugin', 'hydrusnetwork', name, key, value)
                         )
-                    
+
                     conn.commit()
                     return True
             except Exception as e:
@@ -1043,8 +1046,98 @@ def main() -> int:
             print(f"Warning: could not enable the API plugin in {db_path}: {exc}", file=sys.stderr)
             return False
 
+    installed_cli_dir: Optional[Path] = None
+
     def _is_medeia_gui_dir(path: Path) -> bool:
         return (path / "package.json").exists() and (path / "vite.config.ts").exists()
+
+    def _is_medeia_cli_dir(path: Path) -> bool:
+        return (path / "CLI.py").exists() and (path / "scripts" / "cli_entry.py").exists()
+
+    def _resolve_dest_path(raw: str, parent: Path, default_name: str) -> Path:
+        text = str(raw or "").strip() or default_name
+        candidate = Path(os.path.expandvars(os.path.expanduser(text)))
+        if candidate.is_absolute() or candidate.parent != Path("."):
+            return candidate.resolve()
+        return (parent / text).resolve()
+
+    def _prompt_directory(label: str, default: Path, *, context: str = "") -> Path | None:
+        """Ask the user where a component should be installed."""
+        if args.quiet or not sys.stdin.isatty():
+            return default
+        if context:
+            print(f"\n[{label}]")
+            print(context)
+        while True:
+            try:
+                raw = input(f"Install directory [{default}]: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\nInstallation cancelled.")
+                return None
+            if not raw:
+                return default
+            raw = raw.strip('"').strip("'")
+            if len(raw) == 2 and raw[1] == ":" and raw[0].isalpha():
+                raw += "\\"
+            candidate = Path(os.path.expandvars(os.path.expanduser(raw))).resolve()
+            if candidate.exists() and candidate.is_file():
+                print(f"{candidate} is a file; enter a folder path.")
+                continue
+            return candidate
+
+    def _prepare_component_dir(
+        label: str,
+        kind: str,
+        value: str,
+        destination: Path,
+        is_valid,
+    ) -> Path | None:
+        try:
+            if destination.exists():
+                if is_valid(destination):
+                    if kind == "git" and (destination / ".git").exists():
+                        run(["git", "-C", str(destination), "pull", "--ff-only"], check=False)
+                    return destination
+                try:
+                    nonempty = any(destination.iterdir())
+                except OSError:
+                    nonempty = True
+                if nonempty:
+                    print(
+                        f"Error: {destination} exists and is not a {label} checkout.",
+                        file=sys.stderr,
+                    )
+                    return None
+                destination.rmdir()
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if kind == "local":
+                source_path = Path(value).resolve()
+                if source_path == destination:
+                    return destination
+                print(f"Copying {label} from {source_path} into {destination}...")
+                ignore = shutil.ignore_patterns(
+                    ".venv",
+                    "venv",
+                    "node_modules",
+                    "dist",
+                    "__pycache__",
+                    ".pytest_cache",
+                    ".ruff_cache",
+                    "*.pyc",
+                    "*.egg-info",
+                    "medios.db*",
+                    "logs.db*",
+                    ".plugin-source",
+                )
+                shutil.copytree(source_path, destination, ignore=ignore)
+                return destination
+            print(f"Cloning {label} from {value} into {destination}...")
+            if not _clone_repo(value, destination, depth=1):
+                return None
+            return destination
+        except Exception as exc:
+            print(f"Error preparing {label} at {destination}: {exc}", file=sys.stderr)
+            return None
 
     def _resolve_medeia_gui_source() -> tuple[str, str] | None:
         explicit = str(args.medeia_gui_repo or MEDEIA_GUI_REPO_URL or "").strip()
@@ -1058,20 +1151,22 @@ def main() -> int:
             bases.extend([repo_root, repo_root.parent])
         bases.extend([Path.cwd(), Path.cwd().parent])
         for base in bases:
-            for name in ("Medeia-Gui", "medeia-gui", "medeia_gui"):
+            for name in ("Medeia-Macina-Gui", "Medeia-Gui", "medeia-gui", "medeia_gui"):
                 candidate = base / name
                 if _is_medeia_gui_dir(candidate):
                     return "local", str(candidate.resolve())
         try:
             if sys.stdin.isatty():
                 print("\n[Medeia GUI Frontend]")
-                print("Path or git URL to the Medeia-Gui project (leave blank to skip):")
+                print("Path or git URL to the Medeia GUI project (leave blank to use the default repo):")
                 answer = input("Medeia GUI source: ").strip()
                 if answer:
                     expanded = Path(os.path.expandvars(os.path.expanduser(answer)))
                     if expanded.exists():
                         return "local", str(expanded.resolve())
                     return "git", answer
+            if FALLBACK_GUI_REPO_URLS:
+                return "git", FALLBACK_GUI_REPO_URLS[0]
         except (EOFError, KeyboardInterrupt):
             pass
         return None
@@ -1123,13 +1218,26 @@ def main() -> int:
                 return False
         else:
             root_parent = repo_root.parent if repo_root else Path.cwd()
-            api_dir = root_parent / args.medeia_api_dest
-            if (api_dir / "pyproject.toml").exists() and (api_dir / ".git").exists():
-                run(["git", "-C", str(api_dir), "pull", "--ff-only"], check=False)
-            elif not (api_dir / "pyproject.toml").exists():
-                print(f"Cloning Medeia-Macina-API from {value} into {api_dir}...")
-                if not _clone_repo(value, api_dir, depth=1):
-                    return False
+            default_api_dir = _resolve_dest_path(args.medeia_api_dest, root_parent, "Medeia-Macina-API")
+            api_dir = _prompt_directory(
+                "Medeia API",
+                default_api_dir,
+                context=f"Choose where the Medeia-Macina-API checkout should be cloned from {value}.",
+            )
+            if api_dir is None:
+                return False
+            prepared = _prepare_component_dir(
+                "Medeia API",
+                kind,
+                value,
+                api_dir,
+                lambda p: (p / "pyproject.toml").exists()
+                and (p / "medeia_api").is_dir()
+                and (p / "SYS").is_dir(),
+            )
+            if prepared is None:
+                return False
+            api_dir = prepared
         venv_dir_path = repo_root / ".venv"
         venv_py = _venv_python_path(venv_dir_path)
         if venv_py is None:
@@ -1178,24 +1286,28 @@ def main() -> int:
             bases.extend([installer_root.parent, installer_root])
         bases.extend([Path.cwd(), Path.cwd().parent])
         for base in bases:
-            candidate = base / "Medios-Macina"
-            if (candidate / "CLI.py").exists() and (candidate / "scripts" / "cli_entry.py").exists():
-                return "local", str(candidate.resolve())
+            for name in ("Medeia-Macina-CLI", "Medios-Macina", "Medeia-Macina"):
+                candidate = base / name
+                if _is_medeia_cli_dir(candidate):
+                    return "local", str(candidate.resolve())
         try:
             if sys.stdin.isatty():
                 print("\n[Medeia CLI Frontend]")
-                print("Path or git URL to the Medios-Macina CLI frontend checkout:")
+                print("Path or git URL to the Medeia-Macina-CLI frontend checkout (leave blank to use the default repo):")
                 answer = input("CLI frontend source: ").strip()
                 if answer:
                     expanded = Path(os.path.expandvars(os.path.expanduser(answer)))
                     if expanded.exists():
                         return "local", str(expanded.resolve())
                     return "git", answer
+            if FALLBACK_CLI_REPO_URLS:
+                return "git", FALLBACK_CLI_REPO_URLS[0]
         except (EOFError, KeyboardInterrupt):
             pass
         return None
 
     def _install_medeia_cli_frontend() -> bool:
+        nonlocal installed_cli_dir
         source = _resolve_medeia_cli_source()
         if source is None:
             print(
@@ -1204,20 +1316,31 @@ def main() -> int:
             )
             return False
         kind, value = source
+        root_parent = installer_root.parent if installer_root else Path.cwd()
         if kind == "local":
-            cli_dir = Path(value)
-            if not (cli_dir / "CLI.py").exists() or not (cli_dir / "scripts" / "cli_entry.py").exists():
-                print(f"Error: {cli_dir} is not a Medios-Macina CLI checkout.", file=sys.stderr)
+            default_cli_dir = Path(value).resolve()
+            if not _is_medeia_cli_dir(default_cli_dir):
+                print(f"Error: {default_cli_dir} is not a Medeia CLI checkout.", file=sys.stderr)
                 return False
         else:
-            root_parent = installer_root.parent if installer_root else Path.cwd()
-            cli_dir = root_parent / args.medeia_cli_dest
-            if (cli_dir / "CLI.py").exists() and (cli_dir / ".git").exists():
-                run(["git", "-C", str(cli_dir), "pull", "--ff-only"], check=False)
-            elif not (cli_dir / "CLI.py").exists():
-                print(f"Cloning CLI frontend from {value} into {cli_dir}...")
-                if not _clone_repo(value, cli_dir, depth=1):
-                    return False
+            default_cli_dir = _resolve_dest_path(args.medeia_cli_dest, root_parent, "Medeia-Macina-CLI")
+        cli_dir = _prompt_directory(
+            "Medeia CLI Frontend",
+            default_cli_dir,
+            context="Choose where the Medeia CLI frontend should be installed.",
+        )
+        if cli_dir is None:
+            return False
+        prepared = _prepare_component_dir(
+            "Medeia CLI",
+            kind,
+            value,
+            cli_dir,
+            _is_medeia_cli_dir,
+        )
+        if prepared is None:
+            return False
+        cli_dir = prepared
         venv_py = _venv_python_path(repo_root / ".venv")
         if venv_py is None:
             print("Medeia API is not installed yet. Run Install (option 1) first.", file=sys.stderr)
@@ -1228,6 +1351,7 @@ def main() -> int:
             quiet=args.quiet and not args.debug,
             debug=args.debug,
         )
+        installed_cli_dir = cli_dir
         print(f"CLI frontend installed from: {cli_dir}")
         return True
 
@@ -1242,20 +1366,31 @@ def main() -> int:
             )
             return False
         kind, value = source
+        root_parent = repo_root.parent if repo_root else Path.cwd()
         if kind == "local":
-            gui_dir = Path(value)
-            if not _is_medeia_gui_dir(gui_dir):
-                print(f"Error: {gui_dir} is not a Medeia GUI project.", file=sys.stderr)
+            default_gui_dir = Path(value).resolve()
+            if not _is_medeia_gui_dir(default_gui_dir):
+                print(f"Error: {default_gui_dir} is not a Medeia GUI project.", file=sys.stderr)
                 return False
         else:
-            root_parent = repo_root.parent if repo_root else Path.cwd()
-            gui_dir = root_parent / args.medeia_gui_dest
-            if _is_medeia_gui_dir(gui_dir) and (gui_dir / ".git").exists():
-                run(["git", "-C", str(gui_dir), "pull", "--ff-only"], check=False)
-            elif not _is_medeia_gui_dir(gui_dir):
-                print(f"Cloning Medeia GUI from {value} into {gui_dir}...")
-                if not _clone_repo(value, gui_dir, depth=1):
-                    return False
+            default_gui_dir = _resolve_dest_path(args.medeia_gui_dest, root_parent, "Medeia-Macina-Gui")
+        gui_dir = _prompt_directory(
+            "Medeia GUI Frontend",
+            default_gui_dir,
+            context="Choose where the Medeia GUI frontend should be installed.",
+        )
+        if gui_dir is None:
+            return False
+        prepared = _prepare_component_dir(
+            "Medeia GUI",
+            kind,
+            value,
+            gui_dir,
+            _is_medeia_gui_dir,
+        )
+        if prepared is None:
+            return False
+        gui_dir = prepared
         if _venv_python_path(repo_root / ".venv") is None:
             print("Medeia API is not installed yet. Run Install (option 1) first.", file=sys.stderr)
             return False
@@ -1275,426 +1410,440 @@ def main() -> int:
         print(f"Start GUI: cd \"{gui_dir}\" && npm run preview")
         return True
 
-        def _write_launchers() -> None:
-            launcher_dir = repo_root / "scripts"
-            launcher_dir.mkdir(parents=True, exist_ok=True)
-            ps1 = launcher_dir / "mm.ps1"
+    def _write_launchers(cli_dir: Optional[Path] = None) -> None:
+        cli_dir = (cli_dir or repo_root or Path.cwd()).resolve()
+        api_root = (repo_root or Path.cwd()).resolve()
+        launcher_dir = cli_dir / "scripts"
+        launcher_dir.mkdir(parents=True, exist_ok=True)
+        ps1 = launcher_dir / "mm.ps1"
+        api_root_literal = str(api_root).replace("'", "''")
 
-            ps1_text = r"""Param([Parameter(ValueFromRemainingArguments=$true)] $args)
+        ps1_text = r"""Param([Parameter(ValueFromRemainingArguments=$true)] $args)
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = (Resolve-Path (Join-Path $scriptDir "..")).Path
-$venv = Join-Path $repo '.venv'
+$apiRoot = '__API_ROOT__'
+$venv = Join-Path $apiRoot '.venv'
 $py = Join-Path $venv 'Scripts\python.exe'
-$requirements = Join-Path $repo 'scripts\requirements.txt'
+$requirements = Join-Path $apiRoot 'scripts\requirements.txt'
 
 # Automatically check for updates if this is a git repository
 if (Test-Path (Join-Path $repo ".git")) {
-    try {
-        if (-not $env:MM_NO_UPDATE) {
-            $conf = Join-Path $repo "config.conf"
-            $skip = $false
-            if (Test-Path $conf) {
-                if ($null -ne (Get-Content $conf | Select-String "auto_update\s*=\s*(false|no|off|0)")) {
-                    $skip = $true
-                }
-            }
-            if (-not $skip) {
-                $mmPrefix = "[mm]"
-                $mmDesign = Join-Path $repo "design\\mm.md"
-                if (Test-Path -LiteralPath $mmDesign) {
-                    $mmLine = Get-Content -LiteralPath $mmDesign -ErrorAction SilentlyContinue |
-                        Where-Object { $_.Trim() -and -not $_.Trim().StartsWith("#") } |
-                        Select-Object -First 1
-                    if ($mmLine) { $mmPrefix = ([string]$mmLine).Trim() }
-                }
-                Write-Host "Checking for updates..." -ForegroundColor Gray
-                Write-Host "$mmPrefix Checking repository updates..." -ForegroundColor DarkGray
-                $update = git -C "$repo" pull --ff-only 2>&1
-                $gitExit = $LASTEXITCODE
-                $updateText = ($update | Out-String)
-                $repoUpdated = ($updateText -match "Updating|Fast-forward")
-                $repoUpToDate = ($updateText -match "Already up[\s-]+to[\s-]+date")
-                $skipDepUpdate = $false
-
-                if ($gitExit -ne 0) {
-                    $skipDepUpdate = $true
-                    Write-Host "$mmPrefix Warning: git update check failed; continuing startup." -ForegroundColor Yellow
-                    $gitTail = @($update | Select-Object -Last 3)
-                    foreach ($line in $gitTail) {
-                        if ($line) { Write-Host "[git] $line" -ForegroundColor DarkYellow }
-                    }
-                } elseif ($repoUpdated) {
-                    Write-Host "$mmPrefix Repository update found (fast-forward/applied)." -ForegroundColor Green
-                } elseif ($repoUpToDate) {
-                    Write-Host "$mmPrefix Repository already up to date." -ForegroundColor DarkGray
-                } else {
-                    Write-Host "$mmPrefix Repository update check completed." -ForegroundColor DarkGray
-                }
-
-                if ($skipDepUpdate) {
-                    Write-Host "$mmPrefix Python module update skipped (network/update check unavailable)." -ForegroundColor DarkGray
-                } elseif (-not $env:MM_NO_DEP_UPDATE -and (Test-Path $py) -and (Test-Path $requirements)) {
-                    Write-Host "$mmPrefix Checking Python module updates..." -ForegroundColor DarkGray
-                    $depOutput = & $py -m pip install --disable-pip-version-check --upgrade -r $requirements 2>&1
-                    $depExit = $LASTEXITCODE
-                    if ($depExit -ne 0) {
-                        Write-Host "$mmPrefix Warning: dependency update failed; continuing startup." -ForegroundColor Yellow
-                        $depTail = @($depOutput | Select-Object -Last 5)
-                        foreach ($line in $depTail) {
-                            if ($line) { Write-Host "[pip] $line" -ForegroundColor DarkYellow }
-                        }
-                    } else {
-                        $depSummary = @($depOutput | Select-String -Pattern "Successfully installed" | Select-Object -Last 1)
-                        if ($depSummary.Count -gt 0) {
-                            Write-Host "$mmPrefix $($depSummary[0].Line)" -ForegroundColor Green
-                        } else {
-                            Write-Host "$mmPrefix Python modules are already up to date." -ForegroundColor DarkGray
-                        }
-                    }
-                } elseif ($env:MM_NO_DEP_UPDATE) {
-                    Write-Host "$mmPrefix Python module update skipped (MM_NO_DEP_UPDATE=1)." -ForegroundColor DarkGray
-                } else {
-                    Write-Host "$mmPrefix Python module update skipped (venv python or requirements file missing)." -ForegroundColor DarkGray
-                }
-
-                if ($repoUpdated) {
-                    Write-Host "Medeia-Macina has been updated. Please restart the application to apply changes." -ForegroundColor Cyan
-                    exit 0
-                }
+try {
+    if (-not $env:MM_NO_UPDATE) {
+        $conf = Join-Path $apiRoot "config.conf"
+        $skip = $false
+        if (Test-Path $conf) {
+            if ($null -ne (Get-Content $conf | Select-String "auto_update\s*=\s*(false|no|off|0)")) {
+                $skip = $true
             }
         }
-    } catch {}
+        if (-not $skip) {
+            $mmPrefix = "[mm]"
+            $mmDesign = Join-Path $apiRoot "design\\mm.md"
+            if (Test-Path -LiteralPath $mmDesign) {
+                $mmLine = Get-Content -LiteralPath $mmDesign -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Trim() -and -not $_.Trim().StartsWith("#") } |
+                    Select-Object -First 1
+                if ($mmLine) { $mmPrefix = ([string]$mmLine).Trim() }
+            }
+            Write-Host "Checking for updates..." -ForegroundColor Gray
+            Write-Host "$mmPrefix Checking repository updates..." -ForegroundColor DarkGray
+            $update = git -C "$repo" pull --ff-only 2>&1
+            $gitExit = $LASTEXITCODE
+            $updateText = ($update | Out-String)
+            $repoUpdated = ($updateText -match "Updating|Fast-forward")
+            $repoUpToDate = ($updateText -match "Already up[\s-]+to[\s-]+date")
+            $skipDepUpdate = $false
+
+            if ($gitExit -ne 0) {
+                $skipDepUpdate = $true
+                Write-Host "$mmPrefix Warning: git update check failed; continuing startup." -ForegroundColor Yellow
+                $gitTail = @($update | Select-Object -Last 3)
+                foreach ($line in $gitTail) {
+                    if ($line) { Write-Host "[git] $line" -ForegroundColor DarkYellow }
+                }
+            } elseif ($repoUpdated) {
+                Write-Host "$mmPrefix Repository update found (fast-forward/applied)." -ForegroundColor Green
+            } elseif ($repoUpToDate) {
+                Write-Host "$mmPrefix Repository already up to date." -ForegroundColor DarkGray
+            } else {
+                Write-Host "$mmPrefix Repository update check completed." -ForegroundColor DarkGray
+            }
+
+            if ($skipDepUpdate) {
+                Write-Host "$mmPrefix Python module update skipped (network/update check unavailable)." -ForegroundColor DarkGray
+            } elseif (-not $env:MM_NO_DEP_UPDATE -and (Test-Path $py) -and (Test-Path $requirements)) {
+                Write-Host "$mmPrefix Checking Python module updates..." -ForegroundColor DarkGray
+                $depOutput = & $py -m pip install --disable-pip-version-check --upgrade -r $requirements 2>&1
+                $depExit = $LASTEXITCODE
+                if ($depExit -ne 0) {
+                    Write-Host "$mmPrefix Warning: dependency update failed; continuing startup." -ForegroundColor Yellow
+                    $depTail = @($depOutput | Select-Object -Last 5)
+                    foreach ($line in $depTail) {
+                        if ($line) { Write-Host "[pip] $line" -ForegroundColor DarkYellow }
+                    }
+                } else {
+                    $depSummary = @($depOutput | Select-String -Pattern "Successfully installed" | Select-Object -Last 1)
+                    if ($depSummary.Count -gt 0) {
+                        Write-Host "$mmPrefix $($depSummary[0].Line)" -ForegroundColor Green
+                    } else {
+                        Write-Host "$mmPrefix Python modules are already up to date." -ForegroundColor DarkGray
+                    }
+                }
+            } elseif ($env:MM_NO_DEP_UPDATE) {
+                Write-Host "$mmPrefix Python module update skipped (MM_NO_DEP_UPDATE=1)." -ForegroundColor DarkGray
+            } else {
+                Write-Host "$mmPrefix Python module update skipped (venv python or requirements file missing)." -ForegroundColor DarkGray
+            }
+
+            if ($repoUpdated) {
+                Write-Host "Medeia CLI frontend has been updated. Please restart the application to apply changes." -ForegroundColor Cyan
+                exit 0
+            }
+        }
+    }
+} catch {}
 }
 
-if (Test-Path $py) { 
-    & $py -m scripts.cli_entry @args; exit $LASTEXITCODE 
+if (Test-Path $py) {
+    Push-Location $repo
+    try { & $py -m scripts.cli_entry @args; $exitCode = $LASTEXITCODE } finally { Pop-Location }
+    exit $exitCode
 }
 # Ensure venv Scripts dir is on PATH for provider discovery
 $venvScripts = Join-Path $venv 'Scripts'
 if (Test-Path $venvScripts) { $env:PATH = $venvScripts + ';' + $env:PATH }
+$env:PYTHONPATH = $repo + ';' + $apiRoot
 # Fallback to system python if venv doesn't exist
-if (Test-Path (Join-Path $repo 'CLI.py')) { 
-    python -m scripts.cli_entry @args 
-} else {
-    python -m scripts.cli_entry @args
-}
-"""
-            try:
-                ps1.write_text(ps1_text, encoding="utf-8")
-            except Exception:
-                pass
+Push-Location $repo
+try { python -m scripts.cli_entry @args; $exitCode = $LASTEXITCODE } finally { Pop-Location }
+exit $exitCode
+""".replace("__API_ROOT__", api_root_literal)
+        try:
+            ps1.write_text(ps1_text, encoding="utf-8")
+        except Exception:
+            pass
 
-        def _install_user_shims(repo: Path) -> None:
-            try:
-                home = Path.home()
-                system = platform.system().lower()
+    def _install_user_shims(cli_dir: Path) -> None:
+        try:
+            home = Path.home()
+            system = platform.system().lower()
+            api_root = (repo_root or Path.cwd()).resolve()
+            cli_dir = cli_dir.resolve()
 
-                if system == "windows":
-                    user_bin = Path(os.environ.get("USERPROFILE", str(home))) / "bin"
-                    user_bin.mkdir(parents=True, exist_ok=True)
+            if system == "windows":
+                user_bin = Path(os.environ.get("USERPROFILE", str(home))) / "bin"
+                user_bin.mkdir(parents=True, exist_ok=True)
 
-                    # Validate repo path
-                    if not (repo / ".venv").exists():
-                        print(f"WARNING: venv not found at {repo}/.venv - mm command may not work", file=sys.stderr)
-                    if not (repo / "scripts").exists():
-                        print(f"WARNING: scripts folder not found at {repo}/scripts - mm command may not work", file=sys.stderr)
+                # Validate frontend and API venv paths
+                if not (api_root / ".venv").exists():
+                    print(f"WARNING: venv not found at {api_root}/.venv - mm command may not work", file=sys.stderr)
+                if not (cli_dir / "scripts").exists():
+                    print(f"WARNING: scripts folder not found at {cli_dir}/scripts - mm command may not work", file=sys.stderr)
 
-                    # Keep the batch shim deliberately small: cmd.exe parses every
-                    # parenthesized block before executing it, which makes richer
-                    # update logic brittle when paths or messages contain special
-                    # batch characters.
-                    mm_bat = user_bin / "mm.bat"
-                    repo_bat_str = str(repo)
-                    bat_text = (
-                        "@echo off\n"
-                        "setlocal\n"
-                        f'set "REPO={repo_bat_str}"\n'
-                        "set \"PY=%REPO%\\.venv\\Scripts\\python.exe\"\n"
-                        "set \"PYTHONPATH=%REPO%\"\n"
-                        "set \"PYTHONNOUSERSITE=1\"\n"
-                        "\n"
-                        "cd /d \"%REPO%\"\n"
-                        "if exist \"%PY%\" (\n"
-                        "  \"%PY%\" -m scripts.cli_entry %*\n"
-                        "  exit /b %ERRORLEVEL%\n"
-                        ")\n"
-                        "python -m scripts.cli_entry %*\n"
-                        "exit /b %ERRORLEVEL%\n"
+                # Keep the batch shim deliberately small: cmd.exe parses every
+                # parenthesized block before executing it, which makes richer
+                # update logic brittle when paths or messages contain special
+                # batch characters.
+                mm_bat = user_bin / "mm.bat"
+                repo_bat_str = str(cli_dir)
+                api_bat_str = str(api_root)
+                bat_text = (
+                    "@echo off\n"
+                    "setlocal\n"
+                    f'set "REPO={repo_bat_str}"\n'
+                    f'set "API_ROOT={api_bat_str}"\n'
+                    "set \"PY=%API_ROOT%\\.venv\\Scripts\\python.exe\"\n"
+                    "set \"PYTHONPATH=%REPO%\"\n"
+                    "set \"PYTHONNOUSERSITE=1\"\n"
+                    "\n"
+                    "cd /d \"%REPO%\"\n"
+                    "if exist \"%PY%\" (\n"
+                    "  \"%PY%\" -m scripts.cli_entry %*\n"
+                    "  exit /b %ERRORLEVEL%\n"
+                    ")\n"
+                    "set \"PYTHONPATH=%REPO%;%API_ROOT%\"\n"
+                    "python -m scripts.cli_entry %*\n"
+                    "exit /b %ERRORLEVEL%\n"
+                )
+                if mm_bat.exists():
+                    bak = mm_bat.with_suffix(f".bak{int(time.time())}")
+                    mm_bat.replace(bak)
+                mm_bat.write_text(bat_text, encoding="utf-8")
+
+                # Validate that the batch shim was created correctly
+                bat_ok = mm_bat.exists() and len(mm_bat.read_text(encoding="utf-8")) > 0
+                if not bat_ok:
+                    raise RuntimeError("Failed to create mm.bat shim")
+
+                if args.debug:
+                    print(f"[bootstrap] Created mm.bat ({len(bat_text)} bytes)")
+                    print(f"[bootstrap] CLI path embedded in shim: {cli_dir}")
+                    print(f"[bootstrap] API root embedded in shim: {api_root}")
+                    print(f"[bootstrap] Venv location: {api_root}/.venv")
+                    print(f"[bootstrap] Shim directory: {user_bin}")
+
+                # Add user_bin to PATH for current and future sessions
+                str_bin = str(user_bin)
+                cur_path = os.environ.get("PATH", "")
+
+                # Update current session PATH if not already present
+                if str_bin not in cur_path:
+                    os.environ["PATH"] = str_bin + ";" + cur_path
+
+                # Persist to user's Windows registry PATH for future sessions
+                try:
+                    ps_cmd = (
+                        "$bin = '{bin}';"
+                        "$cur = [Environment]::GetEnvironmentVariable('PATH','User');"
+                        "if ($cur -notlike \"*$bin*\") {{"
+                        "  $val = if ($cur) {{ $bin + ';' + $cur }} else {{ $bin }};"
+                        "  [Environment]::SetEnvironmentVariable('PATH', $val, 'User');"
+                        "}}"
+                    ).format(bin=str_bin.replace("\\", "\\\\"))
+                    result = subprocess.run(
+                        ["powershell",
+                         "-NoProfile",
+                         "-Command",
+                         ps_cmd],
+                        check=False,
+                        capture_output=True,
+                        text=True
                     )
-                    if mm_bat.exists():
-                        bak = mm_bat.with_suffix(f".bak{int(time.time())}")
-                        mm_bat.replace(bak)
-                    mm_bat.write_text(bat_text, encoding="utf-8")
+                    if args.debug and result.stderr:
+                        print(f"[bootstrap] PowerShell output: {result.stderr}")
 
-                    # Validate that the batch shim was created correctly
-                    bat_ok = mm_bat.exists() and len(mm_bat.read_text(encoding="utf-8")) > 0
-                    if not bat_ok:
-                        raise RuntimeError("Failed to create mm.bat shim")
-
+                    # Also reload PATH in current session for immediate availability
+                    reload_cmd = (
+                        "$env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'User') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'Machine')"
+                    )
+                    subprocess.run(
+                        ["powershell",
+                         "-NoProfile",
+                         "-Command",
+                         reload_cmd],
+                        check=False,
+                        capture_output=True,
+                        text=True
+                    )
+                except Exception as e:
                     if args.debug:
-                        print(f"[bootstrap] Created mm.bat ({len(bat_text)} bytes)")
-                        print(f"[bootstrap] Repo path embedded in shim: {repo}")
-                        print(f"[bootstrap] Venv location: {repo}/.venv")
-                        print(f"[bootstrap] Shim directory: {user_bin}")
+                        print(f"[bootstrap] Could not persist PATH to registry: {e}", file=sys.stderr)
 
-                    # Add user_bin to PATH for current and future sessions
-                    str_bin = str(user_bin)
-                    cur_path = os.environ.get("PATH", "")
-                    
-                    # Update current session PATH if not already present
-                    if str_bin not in cur_path:
-                        os.environ["PATH"] = str_bin + ";" + cur_path
-                    
-                    # Persist to user's Windows registry PATH for future sessions
-                    try:
-                        ps_cmd = (
-                            "$bin = '{bin}';"
-                            "$cur = [Environment]::GetEnvironmentVariable('PATH','User');"
-                            "if ($cur -notlike \"*$bin*\") {{"
-                            "  $val = if ($cur) {{ $bin + ';' + $cur }} else {{ $bin }};"
-                            "  [Environment]::SetEnvironmentVariable('PATH', $val, 'User');"
-                            "}}"
-                        ).format(bin=str_bin.replace("\\", "\\\\"))
-                        result = subprocess.run(
-                            ["powershell",
-                             "-NoProfile",
-                             "-Command",
-                             ps_cmd],
-                            check=False,
-                            capture_output=True,
-                            text=True
-                        )
-                        if args.debug and result.stderr:
-                            print(f"[bootstrap] PowerShell output: {result.stderr}")
-                        
-                        # Also reload PATH in current session for immediate availability
-                        reload_cmd = (
-                            "$env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'User') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'Machine')"
-                        )
-                        subprocess.run(
-                            ["powershell",
-                             "-NoProfile",
-                             "-Command",
-                             reload_cmd],
-                            check=False,
-                            capture_output=True,
-                            text=True
-                        )
-                    except Exception as e:
-                        if args.debug:
-                            print(f"[bootstrap] Could not persist PATH to registry: {e}", file=sys.stderr)
+                if not args.quiet:
+                    print(f"Installed global launcher to: {user_bin}")
+                    print("✓ mm.bat (Command Prompt and PowerShell)")
+                    print()
+                    print("You can now run 'mm' from any terminal window.")
+                    print("If 'mm' is not found, restart your terminal or reload PATH:")
+                    print("  PowerShell: $env:PATH = [Environment]::GetEnvironmentVariable('PATH','User') + ';' + [Environment]::GetEnvironmentVariable('PATH','Machine')")
+                    print("  CMD: path %PATH%")
 
-                    if not args.quiet:
-                        print(f"Installed global launcher to: {user_bin}")
-                        print("✓ mm.bat (Command Prompt and PowerShell)")
-                        print()
-                        print("You can now run 'mm' from any terminal window.")
-                        print("If 'mm' is not found, restart your terminal or reload PATH:")
-                        print("  PowerShell: $env:PATH = [Environment]::GetEnvironmentVariable('PATH','User') + ';' + [Environment]::GetEnvironmentVariable('PATH','Machine')")
-                        print("  CMD: path %PATH%")
+            else:
+                # POSIX
+                # If running as root (id 0), prefer /usr/bin or /usr/local/bin which are standard on PATH
+                is_root = False
+                try:
+                    if platform.system().lower() != "windows" and os.getuid() == 0:
+                        is_root = True
+                except (AttributeError, Exception):
+                    pass
 
+                if is_root:
+                    user_bin = Path("/usr/local/bin")
+                    if not os.access(user_bin, os.W_OK):
+                        user_bin = Path("/usr/bin")
                 else:
-                    # POSIX
-                    # If running as root (id 0), prefer /usr/bin or /usr/local/bin which are standard on PATH
-                    is_root = False
+                    user_bin = Path(os.environ.get("XDG_BIN_HOME", str(home / ".local/bin")))
+
+                user_bin.mkdir(parents=True, exist_ok=True)
+
+                mm_sh = user_bin / "mm"
+
+                # Search PATH/standard locations for existing 'mm' shims to avoid conflicts
+                common_paths = [user_bin, Path("/usr/local/bin"), Path("/usr/bin"), home / ".local" / "bin"]
+                for p_dir in common_paths:
+                    p_mm = p_dir / "mm"
+                    if p_mm.exists() and p_mm.resolve() != mm_sh.resolve():
+                        try:
+                            # Only remove if it looks like one of our shims
+                            content = p_mm.read_text(encoding="utf-8", errors="ignore")
+                            if "Medeia" in content or "Medios" in content or "cli_entry" in content:
+                                p_mm.unlink()
+                                if not args.quiet:
+                                    print(f"Removed conflicting old shim: {p_mm}")
+                        except Exception:
+                            pass
+
+                # Remove old launcher to overwrite with new one
+                if mm_sh.exists():
                     try:
-                        if platform.system().lower() != "windows" and os.getuid() == 0:
-                            is_root = True
-                    except (AttributeError, Exception):
+                        mm_sh.unlink()
+                    except Exception:
+                        pass
+                sh_text = (
+                    "#!/usr/bin/env bash\n"
+                    "set -e\n"
+                    f'REPO="{cli_dir}"\n'
+                    f'API_ROOT="{api_root}"\n'
+                    "# Prefer git top-level when available to avoid embedding a parent path.\n"
+                    "if command -v git >/dev/null 2>&1; then\n"
+                    '  gitroot=$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null || true)\n'
+                    '  if [ -n "$gitroot" ]; then\n'
+                    '    REPO="$gitroot"\n'
+                    "  fi\n"
+                    "fi\n"
+                    "# If git not available or didn't resolve, walk up from CWD to find a project root.\n"
+                    'if [ ! -f "$REPO/CLI.py" ] && [ ! -f "$REPO/pyproject.toml" ] && [ ! -f "$REPO/scripts/pyproject.toml" ]; then\n'
+                    '  CUR="$(pwd -P)"\n'
+                    '  while [ "$CUR" != "/" ] && [ "$CUR" != "" ]; do\n'
+                    '    if [ -f "$CUR/CLI.py" ] || [ -f "$CUR/pyproject.toml" ] || [ -f "$CUR/scripts/pyproject.toml" ]; then\n'
+                    '      REPO="$CUR"\n'
+                    "      break\n"
+                    "    fi\n"
+                    '    CUR="$(dirname "$CUR")"\n'
+                    "  done\n"
+                    "fi\n"
+                    'VENV="$API_ROOT/.venv"\n'
+                    'export PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}"\n'
+                    'cd "$REPO"\n'
+                    "# Debug mode: set MM_DEBUG=1 to print repository, venv, and import diagnostics\n"
+                    'if [ -n "${MM_DEBUG:-}" ]; then\n'
+                    '  echo "[mm-debug] diagnostics" >&2\n'
+                    '  echo "Resolved REPO: $REPO" >&2\n'
+                    '  echo "Resolved VENV: $VENV" >&2\n'
+                    '  echo "VENV exists: $( [ -d "$VENV" ] && echo yes || echo no )" >&2\n'
+                    '  echo "Candidates:" >&2\n'
+                    '  echo "  VENV/bin/mm: $( [ -x "$VENV/bin/mm" ] && echo yes || echo no )" >&2\n'
+                    '  echo "  VENV/bin/python3: $( [ -x "$VENV/bin/python3" ] && echo yes || echo no )" >&2\n'
+                    '  echo "  VENV/bin/python: $( [ -x "$VENV/bin/python" ] && echo yes || echo no )" >&2\n'
+                    '  echo "  system python3: $(command -v python3 || echo none)" >&2\n'
+                    '  echo "  system python: $(command -v python || echo none)" >&2\n'
+                    '  for pycmd in "$VENV/bin/python3" "$VENV/bin/python" "$(command -v python3 2>/dev/null)" "$(command -v python 2>/dev/null)"; do\n'
+                    '    if [ -n "$pycmd" ] && [ -x "$pycmd" ]; then\n'
+                    '      echo "---- Testing with: $pycmd ----" >&2\n'
+                    "      $pycmd - <<'PY'\nimport sys, importlib, traceback, importlib.util\nprint('sys.executable:', sys.executable)\nprint('sys.path (first 8):', sys.path[:8])\nfor mod in ('CLI','medeia_macina','scripts.cli_entry'):\n    try:\n        spec = importlib.util.find_spec(mod)\n        print(mod, 'spec:', spec)\n        if spec:\n            m = importlib.import_module(mod)\n            print(mod, 'loaded at', getattr(m, '__file__', None))\n    except Exception:\n        print(mod, 'import failed')\n        traceback.print_exc()\nPY\n"
+                    "    fi\n"
+                    "  done\n"
+                    '  echo "[mm-debug] end diagnostics" >&2\n'
+                    "fi\n"
+                    "\n"
+                    "# Automatically check for updates if this is a git repository\n"
+                    'if [ -z "${MM_NO_UPDATE:-}" ] && [ -d "$REPO/.git" ] && command -v git >/dev/null 2>&1; then\n'
+                    '  AUTO_UPDATE="true"\n'
+                    '  if [ -f "$API_ROOT/config.conf" ]; then\n'
+                    "    if grep -qiE 'auto_update[[:space:]]*=[[:space:]]*(false|no|off|0)' \"$API_ROOT/config.conf\"; then\n"
+                    '      AUTO_UPDATE="false"\n'
+                    '    fi\n'
+                    '  fi\n'
+                    '  if [ "$AUTO_UPDATE" = "true" ]; then\n'
+                     '    echo "Checking for updates..."\n'
+                     '    MM_PREFIX="[mm]"\n'
+                     '    if [ -f "$API_ROOT/design/mm.md" ]; then\n'
+                     '      MM_LINE=$(grep -v "^[[:space:]]*#" "$API_ROOT/design/mm.md" | grep -v "^[[:space:]]*$" | head -n 1 | tr -d "\\r")\n'
+                     '      if [ -n "$MM_LINE" ]; then MM_PREFIX="$MM_LINE"; fi\n'
+                     '    fi\n'
+                     '    echo "$MM_PREFIX Checking repository updates..."\n'
+                    '    UPDATE_OUT=$(git -C "$REPO" pull --ff-only 2>&1)\n'
+                    '    UPDATE_EXIT=$?\n'
+                    '    REPO_UPDATED="false"\n'
+                    '    SKIP_DEP_UPDATE="false"\n'
+                    '    if [ $UPDATE_EXIT -ne 0 ]; then\n'
+                    '      SKIP_DEP_UPDATE="true"\n'
+                    '      echo "$MM_PREFIX Warning: git update check failed; continuing startup."\n'
+                    '      printf "%s\n" "$UPDATE_OUT" | tail -n 3\n'
+                    '    elif echo "$UPDATE_OUT" | grep -qiE \'Updating|Fast-forward\'; then\n'
+                    '      REPO_UPDATED="true"\n'
+                    '      echo "$MM_PREFIX Repository update found (fast-forward/applied)."\n'
+                    '    elif echo "$UPDATE_OUT" | grep -qiE \'Already up[ -]to[ -]date\'; then\n'
+                    '      echo "$MM_PREFIX Repository already up to date."\n'
+                    '    else\n'
+                    '      echo "$MM_PREFIX Repository update check completed."\n'
+                    '    fi\n'
+                    '    MM_PY=""\n'
+                    '    if [ -x "$VENV/bin/python3" ]; then\n'
+                    '      MM_PY="$VENV/bin/python3"\n'
+                    '    elif [ -x "$VENV/bin/python" ]; then\n'
+                    '      MM_PY="$VENV/bin/python"\n'
+                    '    fi\n'
+                    '    if [ "$SKIP_DEP_UPDATE" = "true" ]; then\n'
+                    '      echo "$MM_PREFIX Python module update skipped (network/update check unavailable)."\n'
+                    '    elif [ -z "${MM_NO_DEP_UPDATE:-}" ] && [ -n "$MM_PY" ] && [ -f "$API_ROOT/scripts/requirements.txt" ]; then\n'
+                    '      echo "$MM_PREFIX Checking Python module updates..."\n'
+                    '      DEP_OUT=$("$MM_PY" -m pip install --disable-pip-version-check --upgrade -r "$API_ROOT/scripts/requirements.txt" 2>&1)\n'
+                    '      DEP_EXIT=$?\n'
+                    '      if [ $DEP_EXIT -ne 0 ]; then\n'
+                    '        echo "$MM_PREFIX Warning: dependency update failed; continuing startup."\n'
+                    '        printf "%s\n" "$DEP_OUT" | tail -n 5\n'
+                    '      else\n'
+                    '        DEP_SUM=$(printf "%s\n" "$DEP_OUT" | grep -i "Successfully installed" | tail -n 1 || true)\n'
+                    '        if [ -n "$DEP_SUM" ]; then\n'
+                    '          echo "$MM_PREFIX $DEP_SUM"\n'
+                    '        else\n'
+                    '          echo "$MM_PREFIX Python modules are already up to date."\n'
+                    '        fi\n'
+                    '      fi\n'
+                    '    elif [ -n "${MM_NO_DEP_UPDATE:-}" ]; then\n'
+                    '      echo "$MM_PREFIX Python module update skipped (MM_NO_DEP_UPDATE=1)."\n'
+                    '    else\n'
+                    '      echo "$MM_PREFIX Python module update skipped (venv python or requirements file missing)."\n'
+                    '    fi\n'
+                    '    if [ "$REPO_UPDATED" = "true" ]; then\n'
+                    '      echo "Medeia CLI frontend has been updated. Please restart the application to apply changes."\n'
+                    '      exit 0\n'
+                    '    fi\n'
+                    '  fi\n'
+                    "fi\n"
+                    "\n"
+                    "# Use -m scripts.cli_entry directly instead of pip-generated wrapper to avoid entry point issues\n"
+                    "# Prefer venv's python3, then venv's python\n"
+                    'if [ -x "$VENV/bin/python3" ]; then\n'
+                    '  exec "$VENV/bin/python3" -m scripts.cli_entry "$@"\n'
+                    "fi\n"
+                    'if [ -x "$VENV/bin/python" ]; then\n'
+                    '  exec "$VENV/bin/python" -m scripts.cli_entry "$@"\n'
+                    "fi\n"
+                    "# Fallback to system python3, then system python (only if it's Python 3)\n"
+                    "if command -v python3 >/dev/null 2>&1; then\n"
+                    '  exec python3 -m scripts.cli_entry "$@"\n'
+                    "fi\n"
+                    "if command -v python >/dev/null 2>&1; then\n"
+                    "  if python -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)'; then\n"
+                    '    exec python -m scripts.cli_entry "$@"\n'
+                    "  fi\n"
+                    "fi\n"
+                    "echo 'Error: no suitable Python 3 interpreter found. Please install Python 3 or use the venv.' >&2\n"
+                    "exit 127\n"
+                )
+                if mm_sh.exists():
+                    bak = mm_sh.with_suffix(f".bak{int(time.time())}")
+                    mm_sh.replace(bak)
+                mm_sh.write_text(sh_text, encoding="utf-8")
+                mm_sh.chmod(mm_sh.stat().st_mode | 0o111)
+
+                # Ensure the user's bin is on PATH for future sessions by adding to ~/.profile
+                cur_path = os.environ.get("PATH", "")
+                if str(user_bin) not in cur_path:
+                    profile = home / ".profile"
+                    snippet = (
+                        "# Added by Medeia-Macina setup: ensure user local bin is on PATH\n"
+                        'if [ -d "$HOME/.local/bin" ] && [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then\n'
+                        '  PATH="$HOME/.local/bin:$PATH"\n'
+                        "fi\n"
+                    )
+                    try:
+                        txt = profile.read_text() if profile.exists() else ""
+                        if snippet.strip() not in txt:
+                            with profile.open("a", encoding="utf-8") as fh:
+                                fh.write("\n" + snippet)
+                    except Exception:
                         pass
 
-                    if is_root:
-                        user_bin = Path("/usr/local/bin")
-                        if not os.access(user_bin, os.W_OK):
-                            user_bin = Path("/usr/bin")
-                    else:
-                        user_bin = Path(os.environ.get("XDG_BIN_HOME", str(home / ".local/bin")))
-                    
-                    user_bin.mkdir(parents=True, exist_ok=True)
+                if not args.quiet:
+                    print(f"Installed global launcher to: {mm_sh}")
 
-                    mm_sh = user_bin / "mm"
-                    
-                    # Search PATH/standard locations for existing 'mm' shims to avoid conflicts
-                    common_paths = [user_bin, Path("/usr/local/bin"), Path("/usr/bin"), home / ".local" / "bin"]
-                    for p_dir in common_paths:
-                        p_mm = p_dir / "mm"
-                        if p_mm.exists() and p_mm.resolve() != mm_sh.resolve():
-                            try:
-                                # Only remove if it looks like one of our shims
-                                content = p_mm.read_text(encoding="utf-8", errors="ignore")
-                                if "Medeia" in content or "Medios" in content or "cli_entry" in content:
-                                    p_mm.unlink()
-                                    if not args.quiet:
-                                        print(f"Removed conflicting old shim: {p_mm}")
-                            except Exception:
-                                pass
-
-                    # Remove old launcher to overwrite with new one
-                    if mm_sh.exists():
-                        try:
-                            mm_sh.unlink()
-                        except Exception:
-                            pass
-                    sh_text = (
-                        "#!/usr/bin/env bash\n"
-                        "set -e\n"
-                        f'REPO="{repo}"\n'
-                        "# Prefer git top-level when available to avoid embedding a parent path.\n"
-                        "if command -v git >/dev/null 2>&1; then\n"
-                        '  gitroot=$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null || true)\n'
-                        '  if [ -n "$gitroot" ]; then\n'
-                        '    REPO="$gitroot"\n'
-                        "  fi\n"
-                        "fi\n"
-                        "# If git not available or didn't resolve, walk up from CWD to find a project root.\n"
-                        'if [ ! -f "$REPO/CLI.py" ] && [ ! -f "$REPO/pyproject.toml" ] && [ ! -f "$REPO/scripts/pyproject.toml" ]; then\n'
-                        '  CUR="$(pwd -P)"\n'
-                        '  while [ "$CUR" != "/" ] && [ "$CUR" != "" ]; do\n'
-                        '    if [ -f "$CUR/CLI.py" ] || [ -f "$CUR/pyproject.toml" ] || [ -f "$CUR/scripts/pyproject.toml" ]; then\n'
-                        '      REPO="$CUR"\n'
-                        "      break\n"
-                        "    fi\n"
-                        '    CUR="$(dirname "$CUR")"\n'
-                        "  done\n"
-                        "fi\n"
-                        'VENV="$REPO/.venv"\n'
-                        "# Debug mode: set MM_DEBUG=1 to print repository, venv, and import diagnostics\n"
-                        'if [ -n "${MM_DEBUG:-}" ]; then\n'
-                        '  echo "[mm-debug] diagnostics" >&2\n'
-                        '  echo "Resolved REPO: $REPO" >&2\n'
-                        '  echo "Resolved VENV: $VENV" >&2\n'
-                        '  echo "VENV exists: $( [ -d "$VENV" ] && echo yes || echo no )" >&2\n'
-                        '  echo "Candidates:" >&2\n'
-                        '  echo "  VENV/bin/mm: $( [ -x "$VENV/bin/mm" ] && echo yes || echo no )" >&2\n'
-                        '  echo "  VENV/bin/python3: $( [ -x "$VENV/bin/python3" ] && echo yes || echo no )" >&2\n'
-                        '  echo "  VENV/bin/python: $( [ -x "$VENV/bin/python" ] && echo yes || echo no )" >&2\n'
-                        '  echo "  system python3: $(command -v python3 || echo none)" >&2\n'
-                        '  echo "  system python: $(command -v python || echo none)" >&2\n'
-                        '  for pycmd in "$VENV/bin/python3" "$VENV/bin/python" "$(command -v python3 2>/dev/null)" "$(command -v python 2>/dev/null)"; do\n'
-                        '    if [ -n "$pycmd" ] && [ -x "$pycmd" ]; then\n'
-                        '      echo "---- Testing with: $pycmd ----" >&2\n'
-                        "      $pycmd - <<'PY'\nimport sys, importlib, traceback, importlib.util\nprint('sys.executable:', sys.executable)\nprint('sys.path (first 8):', sys.path[:8])\nfor mod in ('CLI','medeia_macina','scripts.cli_entry'):\n    try:\n        spec = importlib.util.find_spec(mod)\n        print(mod, 'spec:', spec)\n        if spec:\n            m = importlib.import_module(mod)\n            print(mod, 'loaded at', getattr(m, '__file__', None))\n    except Exception:\n        print(mod, 'import failed')\n        traceback.print_exc()\nPY\n"
-                        "    fi\n"
-                        "  done\n"
-                        '  echo "[mm-debug] end diagnostics" >&2\n'
-                        "fi\n"
-                        "\n"
-                        "# Automatically check for updates if this is a git repository\n"
-                        'if [ -z "${MM_NO_UPDATE:-}" ] && [ -d "$REPO/.git" ] && command -v git >/dev/null 2>&1; then\n'
-                        '  AUTO_UPDATE="true"\n'
-                        '  if [ -f "$REPO/config.conf" ]; then\n'
-                        "    if grep -qiE 'auto_update[[:space:]]*=[[:space:]]*(false|no|off|0)' \"$REPO/config.conf\"; then\n"
-                        '      AUTO_UPDATE="false"\n'
-                        '    fi\n'
-                        '  fi\n'
-                        '  if [ "$AUTO_UPDATE" = "true" ]; then\n'
-                         '    echo "Checking for updates..."\n'
-                         '    MM_PREFIX="[mm]"\n'
-                         '    if [ -f "$REPO/design/mm.md" ]; then\n'
-                         '      MM_LINE=$(grep -v "^[[:space:]]*#" "$REPO/design/mm.md" | grep -v "^[[:space:]]*$" | head -n 1 | tr -d "\\r")\n'
-                         '      if [ -n "$MM_LINE" ]; then MM_PREFIX="$MM_LINE"; fi\n'
-                         '    fi\n'
-                         '    echo "$MM_PREFIX Checking repository updates..."\n'
-                        '    UPDATE_OUT=$(git -C "$REPO" pull --ff-only 2>&1)\n'
-                        '    UPDATE_EXIT=$?\n'
-                        '    REPO_UPDATED="false"\n'
-                        '    SKIP_DEP_UPDATE="false"\n'
-                        '    if [ $UPDATE_EXIT -ne 0 ]; then\n'
-                        '      SKIP_DEP_UPDATE="true"\n'
-                        '      echo "$MM_PREFIX Warning: git update check failed; continuing startup."\n'
-                        '      printf "%s\n" "$UPDATE_OUT" | tail -n 3\n'
-                        '    elif echo "$UPDATE_OUT" | grep -qiE \'Updating|Fast-forward\'; then\n'
-                        '      REPO_UPDATED="true"\n'
-                        '      echo "$MM_PREFIX Repository update found (fast-forward/applied)."\n'
-                        '    elif echo "$UPDATE_OUT" | grep -qiE \'Already up[ -]to[ -]date\'; then\n'
-                        '      echo "$MM_PREFIX Repository already up to date."\n'
-                        '    else\n'
-                        '      echo "$MM_PREFIX Repository update check completed."\n'
-                        '    fi\n'
-                        '    MM_PY=""\n'
-                        '    if [ -x "$VENV/bin/python3" ]; then\n'
-                        '      MM_PY="$VENV/bin/python3"\n'
-                        '    elif [ -x "$VENV/bin/python" ]; then\n'
-                        '      MM_PY="$VENV/bin/python"\n'
-                        '    fi\n'
-                        '    if [ "$SKIP_DEP_UPDATE" = "true" ]; then\n'
-                        '      echo "$MM_PREFIX Python module update skipped (network/update check unavailable)."\n'
-                        '    elif [ -z "${MM_NO_DEP_UPDATE:-}" ] && [ -n "$MM_PY" ] && [ -f "$REPO/scripts/requirements.txt" ]; then\n'
-                        '      echo "$MM_PREFIX Checking Python module updates..."\n'
-                        '      DEP_OUT=$("$MM_PY" -m pip install --disable-pip-version-check --upgrade -r "$REPO/scripts/requirements.txt" 2>&1)\n'
-                        '      DEP_EXIT=$?\n'
-                        '      if [ $DEP_EXIT -ne 0 ]; then\n'
-                        '        echo "$MM_PREFIX Warning: dependency update failed; continuing startup."\n'
-                        '        printf "%s\n" "$DEP_OUT" | tail -n 5\n'
-                        '      else\n'
-                        '        DEP_SUM=$(printf "%s\n" "$DEP_OUT" | grep -i "Successfully installed" | tail -n 1 || true)\n'
-                        '        if [ -n "$DEP_SUM" ]; then\n'
-                        '          echo "$MM_PREFIX $DEP_SUM"\n'
-                        '        else\n'
-                        '          echo "$MM_PREFIX Python modules are already up to date."\n'
-                        '        fi\n'
-                        '      fi\n'
-                        '    elif [ -n "${MM_NO_DEP_UPDATE:-}" ]; then\n'
-                        '      echo "$MM_PREFIX Python module update skipped (MM_NO_DEP_UPDATE=1)."\n'
-                        '    else\n'
-                        '      echo "$MM_PREFIX Python module update skipped (venv python or requirements file missing)."\n'
-                        '    fi\n'
-                        '    if [ "$REPO_UPDATED" = "true" ]; then\n'
-                        '      echo "Medeia-Macina has been updated. Please restart the application to apply changes."\n'
-                        '      exit 0\n'
-                        '    fi\n'
-                        '  fi\n'
-                        "fi\n"
-                        "\n"
-                        "# Use -m scripts.cli_entry directly instead of pip-generated wrapper to avoid entry point issues\n"
-                        "# Prefer venv's python3, then venv's python\n"
-                        'if [ -x "$VENV/bin/python3" ]; then\n'
-                        '  exec "$VENV/bin/python3" -m scripts.cli_entry "$@"\n'
-                        "fi\n"
-                        'if [ -x "$VENV/bin/python" ]; then\n'
-                        '  exec "$VENV/bin/python" -m scripts.cli_entry "$@"\n'
-                        "fi\n"
-                        "# Fallback to system python3, then system python (only if it's Python 3)\n"
-                        "if command -v python3 >/dev/null 2>&1; then\n"
-                        '  exec python3 -m scripts.cli_entry "$@"\n'
-                        "fi\n"
-                        "if command -v python >/dev/null 2>&1; then\n"
-                        "  if python -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)'; then\n"
-                        '    exec python -m scripts.cli_entry "$@"\n'
-                        "  fi\n"
-                        "fi\n"
-                        "echo 'Error: no suitable Python 3 interpreter found. Please install Python 3 or use the venv.' >&2\n"
-                        "exit 127\n"
-                    )
-                    if mm_sh.exists():
-                        bak = mm_sh.with_suffix(f".bak{int(time.time())}")
-                        mm_sh.replace(bak)
-                    mm_sh.write_text(sh_text, encoding="utf-8")
-                    mm_sh.chmod(mm_sh.stat().st_mode | 0o111)
-
-                    # Ensure the user's bin is on PATH for future sessions by adding to ~/.profile
-                    cur_path = os.environ.get("PATH", "")
-                    if str(user_bin) not in cur_path:
-                        profile = home / ".profile"
-                        snippet = (
-                            "# Added by Medeia-Macina setup: ensure user local bin is on PATH\n"
-                            'if [ -d "$HOME/.local/bin" ] && [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then\n'
-                            '  PATH="$HOME/.local/bin:$PATH"\n'
-                            "fi\n"
-                        )
-                        try:
-                            txt = profile.read_text() if profile.exists() else ""
-                            if snippet.strip() not in txt:
-                                with profile.open("a", encoding="utf-8") as fh:
-                                    fh.write("\n" + snippet)
-                        except Exception:
-                            pass
-
-                    if not args.quiet:
-                        print(f"Installed global launcher to: {mm_sh}")
-
-            except Exception as exc:  # pragma: no cover - best effort
-                print(f"Failed to install global shims: {exc}", file=sys.stderr)
+        except Exception as exc:  # pragma: no cover - best effort
+            print(f"Failed to install global shims: {exc}", file=sys.stderr)
 
     def _interactive_menu() -> str | int:
         """Show a simple interactive menu to choose install/uninstall tasks."""
@@ -1709,13 +1858,13 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 max_logo_width = 0
                 for line in logo_lines:
                     max_logo_width = max(max_logo_width, len(line.rstrip()))
-                
+
                 logo_padding = ' ' * max((term_width - max_logo_width) // 2, 0)
-                
+
                 print("\n" * 2)
                 for line in logo_lines:
                     print(f"{logo_padding}{line.rstrip()}")
-                
+
                 print("\n")
                 menu_title = "   MEDEIA MACINA BOOTSTRAP MENU   "
                 border = "=" * len(menu_title)
@@ -1723,7 +1872,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 print(menu_title.center(term_width))
                 print(border.center(term_width))
                 print("\n")
-                
+
                 menu_actions = [
                     ("install", "Reinstall Medeia API" if installed else "Install Medeia API"),
                     ("extras_hydrus", "Extras > HydrusNetwork"),
@@ -1740,10 +1889,10 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 # Center the block of options by finding the longest one
                 max_opt_width = max(len(opt) for opt in options)
                 opt_padding = ' ' * max((term_width - max_opt_width) // 2, 0)
-                
+
                 for opt in options:
                     print(f"{opt_padding}{opt}")
-                
+
                 prompt = "\nChoose an option: "
                 # Try to center the prompt roughly
                 indent = " " * max((term_width // 2) - (len(prompt) // 2), 0)
@@ -1848,7 +1997,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 print(f"Error setting up temporary installer: {e}")
 
         if hydrus_script is None:
-            print("Falling back to cloning the Medios-Macina repository to obtain the helper script...")
+            print("Falling back to cloning the Medeia-Macina-API repository to obtain the helper script...")
             try:
                 temp_mm_repo_dir = Path(tempfile.mkdtemp(prefix="mm_repo_"))
                 if _clone_repo_from_candidates(temp_mm_repo_dir, depth=1):
@@ -1857,7 +2006,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 else:
                     shutil.rmtree(temp_mm_repo_dir, ignore_errors=True)
             except Exception as e:
-                print(f"Error cloning Medios-Macina repo: {e}")
+                print(f"Error cloning Medeia-Macina-API repo: {e}")
 
         if not hydrus_script or not hydrus_script.exists():
             print("\nError: Hydrus installer script not found.")
@@ -1953,7 +2102,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
             return False
 
     def _clone_repo_from_candidates(dest: Path, depth: int = 1) -> bool:
-        """Clone from the first working Medios-Macina source URL."""
+        """Clone from the first working Medeia-Macina-API source URL."""
         candidates = repo_url_candidates()
         if not candidates:
             print(
@@ -2057,19 +2206,19 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
             else:
                 # When piped, default to home folder on POSIX, CWD on Windows
                 if platform.system().lower() != "windows":
-                    default_install = Path.home() / "medios"
+                    default_install = Path.home() / repo_dir_name
                 else:
-                    default_install = Path.cwd() / "Medios-Macina"
+                    default_install = Path.cwd() / repo_dir_name
 
-            print("\n[WEB INSTALLER MODE]")
+            print("\n[MEDEIA API INSTALL]")
             print(f"Current working directory: {Path.cwd()}")
-            print("Where would you like to install Medios-Macina?")
-            
+            print("Where would you like to install the Medeia API core?")
+
             # Use sys.stdin.readline() to be more robust than input() in some terminal environments
             sys.stdout.write(f"Installation directory [{default_install}]: ")
             sys.stdout.flush()
             install_dir_raw = sys.stdin.readline().strip()
-            
+
             if not install_dir_raw:
                 install_path = default_install
             else:
@@ -2102,7 +2251,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
             repo_root = install_path
         else:
             sources = repo_url_candidates()
-            print(f"Cloning Medios-Macina into {install_path} (depth 1)...")
+            print(f"Cloning Medeia-Macina-API into {install_path} (depth 1)...")
             print(f"Source: {sources[0] if sources else '(none configured)'}")
             if _clone_repo_from_candidates(install_path, depth=1):
                 repo_root = install_path
@@ -2126,18 +2275,18 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
         # Verify mm command is properly installed
         home = Path.home()
         system = platform.system().lower()
-        
+
         print("Checking 'mm' command installation...")
         print()
-        
+
         if system == "windows":
             user_bin = Path(os.environ.get("USERPROFILE", str(home))) / "bin"
             mm_bat = user_bin / "mm.bat"
-            
+
             print("Checking for shim files:")
             print(f"  mm.bat: {'✓' if mm_bat.exists() else '✗'} ({mm_bat})")
             print()
-            
+
             if mm_bat.exists():
                 bat_content = mm_bat.read_text(encoding="utf-8")
                 if "REPO=" in bat_content or "ENTRY=" in bat_content:
@@ -2145,14 +2294,14 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 else:
                     print("  ⚠️ mm.bat content may be corrupted")
             print()
-            
+
             # Check PATH
             path = os.environ.get("PATH", "")
             user_bin_str = str(user_bin)
             in_path = user_bin_str in path
             print("Checking PATH environment variable:")
             print(f"  {user_bin_str} in current session PATH: {'✓' if in_path else '✗'}")
-            
+
             # Check registry
             try:
                 import winreg
@@ -2169,7 +2318,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
             except Exception as e:
                 print(f"  Could not check registry: {e}")
             print()
-            
+
             # Test if mm command works
             print("Testing 'mm' command...")
             try:
@@ -2217,7 +2366,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
             # Check likely installation locations
             locations = [home / ".local" / "bin" / "mm", Path("/usr/local/bin/mm"), Path("/usr/bin/mm")]
             found_shims = [p for p in locations if p.exists()]
-            
+
             print("Checking for shim files:")
             for p in locations:
                 if p.exists():
@@ -2225,13 +2374,13 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 else:
                     if args.debug:
                         print(f"  mm: ✗ ({p})")
-            
+
             if not found_shims:
                 print("  mm: ✗ (No shim found in standard locations)")
             print()
-            
+
             path = os.environ.get("PATH", "")
-            
+
             # Find which 'mm' is actually being run
             actual_mm = shutil.which("mm")
             print("Checking PATH environment variable:")
@@ -2245,7 +2394,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
             else:
                 print("  'mm' not found in current session PATH: ✗")
             print()
-            
+
             # Test if mm command works
             print("Testing 'mm' command...")
             try:
@@ -2261,7 +2410,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 print("  ✗ 'mm' command not found in PATH")
             except Exception as e:
                 print(f"  ✗ Error testing 'mm': {e}")
-        
+
         print()
         print("✅ Installation check complete!")
         return 0
@@ -2506,8 +2655,9 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 print("\nInstalling Medeia CLI frontend...")
                 ok = _install_medeia_cli_frontend()
                 if ok:
-                    _write_launchers()
-                    _install_user_shims(repo_root)
+                    cli_dir = installed_cli_dir or repo_root
+                    _write_launchers(cli_dir)
+                    _install_user_shims(cli_dir)
                     print("\nMedeia CLI frontend installation finished.")
                 else:
                     print("\nMedeia CLI frontend installation failed.")
@@ -2533,12 +2683,12 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 print("\n[ SYSTEM SERVICE INSTALLATION ]")
                 print("Enter the root directory of the Hydrus repository you want to run as a service.")
                 print("This is the folder containing 'hydrus_client.py'.")
-                
+
                 # Default to repo_root/hydrusnetwork if available, otherwise CWD
                 default_path = repo_root / "hydrusnetwork" if repo_root else Path.cwd()
                 sys.stdout.write(f"Repository Root [{default_path}]: ")
                 sys.stdout.flush()
-                
+
                 path_raw = sys.stdin.readline().strip()
                 target_repo = Path(path_raw).resolve() if path_raw else default_path
 
@@ -2554,7 +2704,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                     print("\nHydrus System service installed successfully.")
                 else:
                     print("\nService installation failed.")
-                
+
                 sys.stdout.write("\nPress Enter to return to menu...")
                 sys.stdout.flush()
                 sys.stdin.readline()
@@ -2623,7 +2773,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
             total_steps += 1
         if frontend_mode in {"gui", "both"}:
             total_steps += 1
-    
+
     pb = ProgressBar(total_steps, quiet=args.quiet or args.debug)
 
     def _run_cmd(cmd: list[str], cwd: Optional[Path] = None, context: str = ""):
@@ -2635,7 +2785,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
 
     # Opinionated: always create or use a local venv at the project root (.venv)
     venv_dir = repo_root / ".venv"
-    
+
     # Validate that venv_dir is where we expect it to be
     if not args.quiet:
         print(f"Planned venv location: {venv_dir}")
@@ -2655,7 +2805,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
         try:
             if not venv_dir.exists():
                 _run_cmd([sys.executable, "-m", "venv", str(venv_dir)])
-            
+
             py = _venv_python_bin(venv_dir)
             if not py.exists():
                 _run_cmd([sys.executable, "-m", "venv", str(venv_dir)])
@@ -2667,7 +2817,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
         except subprocess.CalledProcessError as exc:
             print(f"Failed to create or prepare local venv: {exc}", file=sys.stderr)
             raise
-    
+
     def _ensure_pip_available(python_path: Path) -> None:
         """Ensure pip is available inside the venv; fall back to ensurepip if needed."""
 
@@ -2692,7 +2842,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
     # 1. Virtual Environment Setup
     pb.update("Preparing virtual environment...")
     venv_python = _ensure_local_venv()
-    
+
     # 2. Pip Availability
     pb.update("Checking for pip...")
     _ensure_pip_available(venv_python)
@@ -2776,7 +2926,7 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
                 project_cmd.extend(["-e", str(repo_root)])
             else:
                 project_cmd.append(str(repo_root))
-            _run_cmd(project_cmd, context="Installing Medios-Macina package")
+            _run_cmd(project_cmd, context="Installing Medeia-Macina-API package")
 
         # 7. CLI Verification
         pb.update("Verifying CLI configuration...")
@@ -2888,12 +3038,14 @@ if (Test-Path (Join-Path $repo 'CLI.py')) {
         # 10. Finalizing setup
         pb.update("Writing launcher scripts...")
         if frontend_mode in {"cli", "both"}:
-            _write_launchers()
+            cli_dir = installed_cli_dir or repo_root
+            _write_launchers(cli_dir)
 
         # 11. Global Environment
         pb.update("Configuring global environment...")
         if frontend_mode in {"cli", "both"}:
-            _install_user_shims(repo_root)
+            cli_dir = installed_cli_dir or repo_root
+            _install_user_shims(cli_dir)
 
         if not args.quiet:
             print()

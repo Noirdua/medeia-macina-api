@@ -1,6 +1,6 @@
 <#!
 .SYNOPSIS
-Bootstrap Medios-Macina on Windows.
+Bootstrap Medeia-Macina on Windows.
 
 .DESCRIPTION
 When run from a checkout, this wrapper delegates to scripts/bootstrap.py. When

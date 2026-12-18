@@ -13,9 +13,12 @@ Core engine and HTTP API service for Medeia-Macina.
 ## Frontends
 
 - `api` — API service only
-- `gui` — API + Web GUI (`Medeia-Gui`)
-- `cli` — CLI frontend (`Medios-Macina` checkout installed editable)
+- `gui` — API + Web GUI (`Medeia-Macina-Gui`)
+- `cli` — CLI frontend (`Medeia-Macina-CLI` checkout installed editable)
 - `both` — CLI + API + GUI
+
+Interactive installs ask where each component should be installed; non-interactive
+runs use `--medeia-api-dest`, `--medeia-cli-dest`, and `--medeia-gui-dest`.
 
 Examples:
 
@@ -25,4 +28,4 @@ python scripts/bootstrap.py --frontend gui
 python scripts/bootstrap.py --frontend cli
 ```
 
-Interactive extras include HydrusNetwork, Hydrus Web GUI, Medeia API, and Medeia GUI + API.
+Interactive extras include HydrusNetwork, Hydrus Web GUI, Medeia CLI Frontend, and Medeia GUI Frontend.
