@@ -805,6 +805,11 @@ class Plugin(ABC):
         _ = table_type
         return None
 
+    def probe_url(self, url: str) -> Optional[Dict[str, Any]]:
+        """Optional plugin-owned URL probe returning metadata and selectable formats."""
+        _ = url
+        return None
+
     def test_connection(
         self,
         *,

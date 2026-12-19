@@ -20,6 +20,8 @@ ensure_core_path()
 _SERVER: Optional[ThreadingHTTPServer] = None
 _LOCK = threading.Lock()
 _JOBS: Dict[str, Dict[str, Any]] = {}
+_LATEST_JOB_ID = ""
+_JOB_NUMBER_COUNTER = 0
 _JOBS_LOCK = threading.Lock()
 _JOB_RUN_LOCK = threading.RLock()
 _PIPELINE_EXECUTOR: Any = None
@@ -28,6 +30,8 @@ _PROFILE_CACHE: Dict[str, Dict[str, Any]] = {}
 _SHARED_PIPELINE_STATE: Any = None
 _PIPELINE_STATE_LOCK = threading.Lock()
 _PLUGIN_INSTALL_LOCK = threading.Lock()
+_DIALOG_LOCK = threading.Lock()
+_LAST_PICK_DIR = ""
 _PLUGIN_INSTALL_STATE: Dict[str, Any] = {
     "running": False,
     "total": 0,
@@ -236,17 +240,26 @@ def _instances(config: Dict[str, Any]) -> List[str]:
 
 
 def _format_rows(url: str) -> List[Dict[str, Any]]:
-    from plugins.ytdlp.tooling import get_selection_format_id, is_browseable_format, list_formats
+    from plugins.ytdlp.tooling import (
+        collapse_picker_formats,
+        get_selection_format_id,
+        is_browseable_format,
+        list_formats,
+    )
 
     formats = list_formats(url, no_playlist=True, timeout_seconds=25) or []
     rows: List[Dict[str, Any]] = []
-    for item in formats:
+    seen_ids: set[str] = set()
+    for item in collapse_picker_formats(formats, include_audio_only=True):
         if not isinstance(item, dict):
             continue
         if not is_browseable_format(item, include_audio_only=True):
             continue
         format_id = str(item.get("format_id") or "")
         selector_id = get_selection_format_id(item) or format_id
+        if not selector_id or selector_id in seen_ids:
+            continue
+        seen_ids.add(selector_id)
         vcodec = str(item.get("vcodec") or "none")
         acodec = str(item.get("acodec") or "none")
         if vcodec == "none" and acodec != "none":
@@ -280,7 +293,278 @@ def _format_rows(url: str) -> List[Dict[str, Any]]:
     return rows
 
 
+_DIRECT_FILE_EXT_KINDS = {
+    "pdf": "text", "epub": "text", "mobi": "text", "azw3": "text", "txt": "text",
+    "doc": "text", "docx": "text", "rtf": "text", "odt": "text", "djvu": "text",
+    "cbz": "text", "cbr": "text", "html": "text", "htm": "text", "md": "text",
+    "csv": "text", "json": "text", "xml": "text", "xls": "text", "xlsx": "text",
+    "ppt": "text", "pptx": "text",
+    "jpg": "image", "jpeg": "image", "png": "image", "gif": "image", "webp": "image",
+    "tif": "image", "tiff": "image", "bmp": "image", "svg": "image", "avif": "image",
+    "mp3": "audio", "wav": "audio", "flac": "audio", "ogg": "audio", "opus": "audio",
+    "m4a": "audio", "aac": "audio", "aiff": "audio", "wma": "audio",
+    "mp4": "video", "mkv": "video", "webm": "video", "avi": "video", "mov": "video",
+    "wmv": "video", "flv": "video", "m4v": "video", "mpg": "video", "mpeg": "video",
+    "ts": "video", "ogv": "video",
+    "zip": "file", "rar": "file", "7z": "file", "tar": "file", "gz": "file",
+    "bz2": "file", "xz": "file", "iso": "file",
+}
+
+
+def _probe_direct_file_info(url: str) -> Optional[Dict[str, Any]]:
+    from urllib.parse import unquote, urlparse
+
+    raw = str(url or "").strip()
+    if not raw.startswith(("http://", "https://")):
+        return None
+    try:
+        parsed = urlparse(raw)
+        path = unquote(parsed.path or "").rstrip("/")
+        filename = path.rsplit("/", 1)[-1].strip()
+    except Exception:
+        return None
+    if not filename or "." not in filename:
+        return None
+    ext = filename.rsplit(".", 1)[-1].strip().lower()
+    kind = _DIRECT_FILE_EXT_KINDS.get(ext)
+    if not kind:
+        return None
+    type_label = f"{ext.upper()} file"
+    return {
+        "id": "__direct__",
+        "label": filename,
+        "url": raw,
+        "format": type_label,
+        "ext": ext,
+        "size": 0,
+        "kind": kind,
+        "type_label": type_label,
+        "resolution": "",
+        "vcodec": "",
+        "acodec": "",
+        "source": "direct URL",
+    }
+
+
+def _probe_playwright_available() -> bool:
+    try:
+        from PluginCore.registry import get_plugin
+        from SYS.config import load_config
+
+        plugin = get_plugin("playwright", load_config())
+        return plugin is not None
+    except Exception:
+        return False
+
+
+def _normalize_probe_result(data: Dict[str, Any], plugin_name: str, url: str) -> Dict[str, Any]:
+    result = dict(data)
+    result.setdefault("ok", True)
+    result["plugin"] = str(result.get("plugin") or plugin_name)
+    result.setdefault("download_plugin", result["plugin"])
+    result.setdefault("title", "")
+    result.setdefault("extractor", "")
+    result.setdefault("uploader", "")
+    result.setdefault("duration", 0)
+    result.setdefault("url", url)
+    result.setdefault("playlist", False)
+    result.setdefault("entries", 0)
+    result.setdefault("formats", [])
+    result.setdefault("fields", [])
+    result.setdefault("options", [])
+    result.setdefault("editions", [])
+    result.setdefault("warning", "")
+    return result
+
+
+def _probe_duplicate_check(raw_urls: List[str]) -> Dict[str, Any]:
+    urls: List[str] = []
+    for raw in raw_urls:
+        text = str(raw or "").strip()
+        lowered = text.lower()
+        if text and lowered.startswith(("http://", "https://")) and text not in urls:
+            urls.append(text)
+    if not urls:
+        return {
+            "checked": False,
+            "duplicate": False,
+            "count": 0,
+            "matches": [],
+            "urls": [],
+            "summary": "No HTTP(S) URL to check.",
+        }
+    try:
+        from SYS.config import load_config
+        from cmdlet import _shared as sh
+        from cmdlet.file.download import Download_File, _init_storage
+
+        config = load_config()
+        init_storage = getattr(Download_File, "_init_storage", None) or _init_storage
+        storage, hydrus_available = init_storage(config)
+        if storage is None:
+            return {
+                "checked": False,
+                "duplicate": False,
+                "count": 0,
+                "matches": [],
+                "urls": urls,
+                "summary": "Storage is unavailable.",
+            }
+        refs_by_url = Download_File._collect_existing_url_match_refs_for_urls(
+            storage,
+            urls,
+            hydrus_available=hydrus_available,
+            config=config,
+        )
+        matches: List[Dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        for original_url, refs in (refs_by_url or {}).items():
+            for ref in refs or []:
+                if not isinstance(ref, dict):
+                    continue
+                backend_name = str(ref.get("backend_name") or "").strip()
+                normalized_hash = sh.normalize_hash(str(ref.get("hash") or ""))
+                backend = ref.get("backend")
+                if ref.get("is_exact") and normalized_hash:
+                    candidate = Download_File._fetch_duplicate_metadata_for_hash(
+                        backend,
+                        backend_name=backend_name,
+                        file_hash=normalized_hash,
+                    )
+                else:
+                    item = ref.get("item")
+                    candidate = dict(item) if isinstance(item, dict) else {"hash": normalized_hash or "", "store": backend_name}
+                if not isinstance(candidate, dict):
+                    candidate = {}
+                if normalized_hash:
+                    candidate.setdefault("hash", normalized_hash)
+                candidate.setdefault("store", backend_name)
+                row = Download_File._build_duplicate_display_row(
+                    candidate,
+                    backend_name=backend_name,
+                    original_url=original_url,
+                )
+                meta = row.get("full_metadata") if isinstance(row.get("full_metadata"), dict) else {}
+                title = str(
+                    meta.get("title")
+                    or meta.get("Title")
+                    or row.get("title")
+                    or row.get("Title")
+                    or ""
+                )
+                key = (backend_name.lower(), normalized_hash or title)
+                if key in seen:
+                    continue
+                seen.add(key)
+                matches.append({
+                    "title": title,
+                    "store": backend_name,
+                    "instance": backend_name,
+                    "hash": normalized_hash or str(meta.get("hash") or row.get("hash") or ""),
+                    "ext": str(meta.get("ext") or row.get("ext") or ""),
+                    "size": meta.get("size_bytes") or meta.get("size") or row.get("size_bytes") or row.get("size") or 0,
+                    "url": original_url,
+                    "plugin": str(meta.get("plugin") or getattr(backend, "STORE_TYPE", "") or ""),
+                })
+        duplicate = bool(matches)
+        summary = (
+            f"Already in storage ({len(matches)} match{'es' if len(matches) != 1 else ''})."
+            if duplicate
+            else "Not found in configured storage."
+        )
+        return {
+            "checked": True,
+            "duplicate": duplicate,
+            "count": len(matches),
+            "matches": matches,
+            "urls": urls,
+            "summary": summary,
+        }
+    except Exception as exc:
+        return {
+            "checked": False,
+            "duplicate": False,
+            "count": 0,
+            "matches": [],
+            "urls": urls,
+            "error": str(exc),
+            "summary": "Duplicate check failed.",
+        }
+
+
+def _attach_probe_duplicate_check(result: Dict[str, Any], url: str) -> Dict[str, Any]:
+    result["duplicate_check"] = _probe_duplicate_check([url, str(result.get("url") or "")])
+    return result
+
+
 def probe(url: str) -> Dict[str, Any]:
+    direct_info = _probe_direct_file_info(url)
+    if direct_info is not None:
+        from urllib.parse import urlparse
+
+        host = (urlparse(str(url)).hostname or "").lower()
+        is_archive = host.endswith("archive.org")
+        tool_plugin = "archiveorg" if is_archive else "direct"
+        label = str(direct_info.get("label") or "").strip()
+        title = label.rsplit(".", 1)[0] if "." in label else label
+        result = _normalize_probe_result(
+            {
+                "ok": True,
+                "plugin": tool_plugin,
+                "download_plugin": "archiveorg" if is_archive else "",
+                "title": title,
+                "extractor": "Direct file",
+                "uploader": "",
+                "duration": 0,
+                "url": str(url),
+                "playlist": False,
+                "entries": 0,
+                "formats": [direct_info],
+                "fields": [],
+                "warning": "",
+            },
+            tool_plugin,
+            url,
+        )
+        return _attach_probe_duplicate_check(result, url)
+
+    plugin_name = ""
+    try:
+        from PluginCore.registry import get_plugin, match_plugin_name_for_url
+        from SYS.config import load_config
+
+        plugin_name = str(match_plugin_name_for_url(url) or "").strip()
+        if plugin_name and plugin_name.lower() not in {"ytdlp", "yt-dlp"}:
+            try:
+                plugin = get_plugin(plugin_name, load_config())
+                hook = getattr(plugin, "probe_url", None)
+                if callable(hook):
+                    data = hook(url)
+                    if isinstance(data, dict):
+                        return _attach_probe_duplicate_check(
+                            _normalize_probe_result(data, plugin_name, url),
+                            url,
+                        )
+            except Exception as exc:
+                return _attach_probe_duplicate_check(
+                    _normalize_probe_result(
+                        {
+                            "ok": True,
+                            "title": "",
+                            "extractor": plugin_name,
+                            "url": url,
+                            "formats": [],
+                            "fields": [],
+                            "warning": f"{plugin_name} probe failed: {exc}",
+                        },
+                        plugin_name,
+                        url,
+                    ),
+                    url,
+                )
+    except Exception:
+        pass
+
     from plugins.ytdlp.tooling import probe_url
 
     formats_state: Dict[str, Any] = {"rows": [], "error": ""}
@@ -303,18 +587,67 @@ def probe(url: str) -> Dict[str, Any]:
         except Exception:
             pass
     entries = info.get("entries") if isinstance(info.get("entries"), list) else []
-    return {
-        "ok": True,
-        "title": info.get("title") or "",
-        "extractor": info.get("extractor") or "",
-        "uploader": info.get("uploader") or "",
-        "duration": info.get("duration") or 0,
-        "url": info.get("webpage_url") or url,
-        "playlist": bool(entries),
-        "entries": len(entries),
-        "formats": formats_state["rows"],
-        "warning": formats_state["error"],
-    }
+    warning = formats_state["error"]
+    if not info.get("title") and not info.get("extractor") and plugin_name:
+        warning = warning or f"{plugin_name} did not return probe metadata for this URL."
+    result = _normalize_probe_result(
+        {
+            "ok": True,
+            "plugin": "ytdlp",
+            "download_plugin": "ytdlp",
+            "title": info.get("title") or "",
+            "extractor": info.get("extractor") or "",
+            "uploader": info.get("uploader") or "",
+            "duration": info.get("duration") or 0,
+            "url": info.get("webpage_url") or url,
+            "playlist": bool(entries),
+            "entries": len(entries),
+            "formats": formats_state["rows"],
+            "fields": [],
+            "warning": warning,
+        },
+        "ytdlp",
+        url,
+    )
+
+    if not result.get("formats"):
+        direct_info = _probe_direct_file_info(url)
+        if direct_info:
+            result["formats"] = [direct_info]
+            result["extractor"] = "Direct file"
+            if not result.get("title"):
+                result["title"] = str(direct_info.get("label") or "")
+            if str(plugin_name or "").lower() == "archiveorg":
+                result["plugin"] = "archiveorg"
+                result["download_plugin"] = "archiveorg"
+            else:
+                result["plugin"] = "direct"
+                result["download_plugin"] = ""
+            result["warning"] = ""
+        elif _probe_playwright_available():
+            result["formats"] = [{
+                "id": "__screenshot__",
+                "label": "Capture page screenshot (Playwright)",
+                "url": url,
+                "format": "Screenshot",
+                "ext": "webp",
+                "size": 0,
+                "kind": "screenshot",
+                "type_label": "Screenshot",
+                "resolution": "full page",
+                "vcodec": "",
+                "acodec": "",
+                "source": "playwright",
+            }]
+            result["plugin"] = "playwright"
+            result["download_plugin"] = "playwright"
+            if str(result.get("extractor") or "").strip().lower() in {"", "generic"}:
+                result["extractor"] = "Web page"
+            result["warning"] = "No direct file or media formats detected. You can capture a page screenshot with Playwright."
+        elif not result.get("warning"):
+            result["warning"] = "No downloadable file or media formats detected for this URL."
+
+    return _attach_probe_duplicate_check(result, url)
 
 
 def _action_label(tokens: List[str]) -> str:
@@ -335,7 +668,7 @@ def _action_label(tokens: List[str]) -> str:
 
 
 def _plugin_profile(name: str) -> Dict[str, Any]:
-    fallback = {"select": "command", "tags": False}
+    fallback = {"select": "command", "tags": False, "urls": False, "delete": False}
     if not name:
         return fallback
     cached = _PROFILE_CACHE.get(name)
@@ -352,6 +685,8 @@ def _plugin_profile(name: str) -> Dict[str, Any]:
             result = {
                 "select": str(data.get("select") or "command"),
                 "tags": bool(data.get("tags")),
+                "urls": bool(data.get("urls") or getattr(plugin, "supports_url_association", False)),
+                "delete": bool(data.get("delete") or getattr(plugin, "delete_hash", None)),
             }
             _PROFILE_CACHE[name] = result
             return result
@@ -422,6 +757,23 @@ def _row_plugin(row: Any, table: Any, fallback_item: Any = None) -> str:
     return str(getattr(table, "table", "") or "").split(".", 1)[0]
 
 
+def _row_is_browsable(row: Any, fallback_item: Any = None) -> bool:
+    payload = getattr(row, "payload", None) if row is not None else None
+    if payload is None:
+        payload = fallback_item
+    data = payload.to_dict() if hasattr(payload, "to_dict") else payload
+    if not isinstance(data, dict):
+        return False
+    full = data.get("full_metadata") if isinstance(data.get("full_metadata"), dict) else {}
+    meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+    extra = data.get("extra") if isinstance(data.get("extra"), dict) else {}
+    for source in (data, full, meta, extra):
+        for key in ("browse", "browsable", "expandable"):
+            if source.get(key):
+                return True
+    return False
+
+
 def _row_action(table: Any, row: Any, index: int, fallback_item: Any = None) -> Dict[str, Any]:
     explicit_tokens: List[str] = []
     action = getattr(row, "selection_action", None)
@@ -447,6 +799,18 @@ def _row_action(table: Any, row: Any, index: int, fallback_item: Any = None) -> 
     tokens = explicit_tokens or auto_tokens
     plugin = _row_plugin(row, table, fallback_item)
     profile = _plugin_profile(plugin)
+    if _row_is_browsable(row, fallback_item):
+        return {
+            "label": "Browse",
+            "command": f"@{index}",
+            "tokens": [],
+            "view": "browse",
+            "tags": False,
+            "plugin": plugin,
+            "pipe": False,
+            "auto_stage": False,
+            "needs_destination": False,
+        }
     pipe = False
     auto_stage = False
     needs_destination = False
@@ -575,10 +939,461 @@ def _url_list(value: Any) -> List[str]:
     return [_strip_url_keys(item) for item in _raw_url_items(value)]
 
 
+def stage_upload(body: Dict[str, Any]) -> Dict[str, Any]:
+    from concurrent import futures as _futures
+    from pathlib import Path
+    from SYS.config import load_config
+    from SYS.utils import sha256_file
+    from SYS.utils_constant import ALL_SUPPORTED_EXTENSIONS
+    from cmdlet import _shared as sh
+
+    raw_path = str(body.get("path") or "").strip().strip('"')
+    if not raw_path:
+        raise ValueError("Choose a file or folder first.")
+    target = Path(raw_path).expanduser()
+    if not target.exists():
+        raise ValueError(f"Path not found: {target}")
+    plugin_name = str(body.get("plugin") or "").strip()
+    instance_name = str(body.get("instance") or "").strip()
+    supported = {str(ext).lower() for ext in ALL_SUPPORTED_EXTENSIONS}
+
+    skipped_unsupported = 0
+    if target.is_file():
+        candidates = [target]
+    elif target.is_dir():
+        candidates = []
+        for item in sorted(target.iterdir(), key=lambda p: p.name.lower()):
+            if not item.is_file():
+                continue
+            if item.suffix.lower() in supported:
+                candidates.append(item)
+            else:
+                skipped_unsupported += 1
+    else:
+        raise ValueError("Path is neither a file nor a folder.")
+    if not candidates:
+        raise ValueError("No supported files were found in that folder.")
+    truncated = False
+    if len(candidates) > 1000:
+        candidates = candidates[:1000]
+        truncated = True
+
+    def _hash_file(path: Path) -> tuple[Path, int, str]:
+        try:
+            size = int(path.stat().st_size)
+        except Exception:
+            size = 0
+        try:
+            digest = sha256_file(path)
+        except Exception:
+            digest = ""
+        return path, size, str(digest or "").lower()
+
+    with _futures.ThreadPoolExecutor(max_workers=min(8, max(1, len(candidates)))) as executor:
+        file_infos = list(executor.map(_hash_file, candidates))
+
+    backend = None
+    duplicate_error = ""
+    try:
+        config = load_config()
+        target_name = instance_name or plugin_name
+        if target_name:
+            backend, _registry, _exc = sh.get_preferred_store_backend(config, target_name, suppress_debug=True)
+    except Exception as exc:
+        duplicate_error = str(exc)
+    duplicate_checked = bool(backend is not None and callable(getattr(backend, "has_file", None)))
+    in_store: Dict[str, bool] = {}
+    if duplicate_checked and backend is not None:
+        hashes = [digest for _path, _size, digest in file_infos if digest]
+
+        def _exists(digest: str) -> tuple[str, bool]:
+            try:
+                return digest, bool(backend.has_file(digest))
+            except Exception:
+                return digest, False
+
+        if hashes:
+            with _futures.ThreadPoolExecutor(max_workers=min(8, len(hashes))) as executor:
+                for digest, exists in executor.map(_exists, hashes):
+                    in_store[digest] = exists
+
+    hash_counts: Dict[str, int] = {}
+    for _path, _size, digest in file_infos:
+        if digest:
+            hash_counts[digest] = hash_counts.get(digest, 0) + 1
+
+    files: List[Dict[str, Any]] = []
+    for index, (path, size, digest) in enumerate(file_infos, 1):
+        suffix = path.suffix.lower()
+        ext = suffix.lstrip(".")
+        try:
+            relative = str(path.relative_to(target)) if target.is_dir() else path.name
+        except Exception:
+            relative = path.name
+        dup_store = bool(in_store.get(digest, False)) if digest else False
+        dup_selection = bool(digest and hash_counts.get(digest, 0) > 1)
+        files.append({
+            "index": index,
+            "path": str(path.resolve()),
+            "name": path.name,
+            "relative_path": relative,
+            "ext": ext,
+            "size": int(size or 0),
+            "hash": digest,
+            "supported": suffix in supported,
+            "duplicate_in_store": dup_store,
+            "duplicate_in_selection": dup_selection,
+            "duplicate": bool(dup_store or dup_selection),
+            "duplicate_checked": duplicate_checked,
+        })
+
+    duplicate_count = sum(1 for item in files if item.get("duplicate"))
+    return {
+        "ok": True,
+        "path": str(target.resolve()),
+        "kind": "folder" if target.is_dir() else "file",
+        "plugin": plugin_name,
+        "instance": instance_name,
+        "files": files,
+        "count": len(files),
+        "duplicate_count": duplicate_count,
+        "duplicate_checked": duplicate_checked,
+        "duplicate_error": duplicate_error,
+        "skipped_unsupported": skipped_unsupported,
+        "truncated": truncated,
+    }
+
+
+def _run_upload_job(
+    job_id: str,
+    paths: List[str],
+    plugin_name: str,
+    instance_name: str,
+    tags: Optional[List[str]] = None,
+) -> None:
+    from pathlib import Path
+    from SYS import logger as sys_logger
+    from SYS import pipeline_state as pipeline_state_mod
+    from SYS.cli_syntax import tokenize_command
+
+    job_state = pipeline_state_mod.PipelineState()
+    state_token = pipeline_state_mod._CTX_STATE.set(job_state)
+    log_stream: Any = None
+    previous_log_stream: Any = None
+    job_number: Any = None
+    try:
+        with _JOBS_LOCK:
+            target = _JOBS.get(job_id)
+            if target is not None:
+                target["status"] = "running"
+                target["started"] = time.time()
+                target["status_text"] = f"Uploading 0/{len(paths)}"
+                target["log_stream"] = _JobLogStream(mirror=sys.stdout)
+                log_stream = target["log_stream"]
+                previous_log_stream = sys_logger.get_thread_stream()
+                job_number = target.get("number")
+        if log_stream is not None:
+            sys_logger.set_thread_stream(log_stream)
+            if job_number is not None:
+                try:
+                    log_stream.write(f"[job #{job_number}] started: upload {len(paths)} file(s)\n")
+                    log_stream.flush()
+                except Exception:
+                    pass
+
+        uploaded = 0
+        failures: List[str] = []
+        resolved_plugin = plugin_name or "hydrusnetwork"
+        from SYS.result_table import Row, Table
+
+        combined_table = Table(title="Upload", preserve_order=True)
+        combined_items: List[Any] = []
+        with pipeline_state_mod.use_pipeline_state(job_state):
+            for index, path in enumerate(paths, 1):
+                name = Path(path).name
+                percent = int(round(((index - 1) / max(1, len(paths))) * 100))
+                with _JOBS_LOCK:
+                    target = _JOBS.get(job_id)
+                    if target is not None:
+                        target["percent"] = percent
+                        target["status_text"] = f"Uploading {index}/{len(paths)}: {name}"
+                        for stage in target.get("stages", []):
+                            stage["state"] = "running"
+                            stage["status"] = name
+                            stage["percent"] = percent
+                            stage["done"] = index - 1
+                            stage["total"] = len(paths)
+                command = f"file -add {_quote(path)} -plugin {_quote(resolved_plugin)}"
+                if instance_name:
+                    command += f" -instance {_quote(instance_name)}"
+                if tags and instance_name:
+                    command += f" | metadata -add -instance {_quote(instance_name)} -tag {_quote(','.join(tags))}"
+                try:
+                    payload = _execute_tokens_payload(tokenize_command(command), command, use_current_state=True)
+                except Exception as exc:
+                    payload = {"ok": False, "error": str(exc)}
+                if payload.get("ok"):
+                    uploaded += 1
+                    try:
+                        from SYS.pipeline_state import get_last_result_items as _get_last_items
+
+                        step_items = list(_get_last_items() or [])
+                        if not step_items:
+                            step_items = list(getattr(job_state, "last_result_items", []) or [])
+                        if not step_items:
+                            step_items = list(getattr(job_state, "display_items", []) or [])
+                        step_rows = list(payload.get("rows") or [])
+                        step_columns = list(payload.get("columns") or [])
+                        if not step_rows and step_items:
+                            temp_table = Table(title="Upload", preserve_order=True)
+                            for step_item in step_items:
+                                temp_table.add_result(step_item)
+                            if temp_table.rows:
+                                step_columns = [col.name for col in temp_table.rows[0].columns]
+                                step_rows = [[col.value for col in trow.columns] for trow in temp_table.rows]
+                        for row_offset, row_values in enumerate(step_rows):
+                            row = Row()
+                            for col_name, value in zip(step_columns, row_values):
+                                row.add_column(col_name, value)
+                            step_item = step_items[row_offset] if row_offset < len(step_items) else None
+                            row.payload = step_item
+                            combined_table.rows.append(row)
+                            combined_items.append(step_item)
+                    except Exception:
+                        pass
+                else:
+                    failures.append(f"{name}: {payload.get('error') or 'upload failed'}")
+
+        ok = bool(not failures and uploaded == len(paths))
+        message = f"Uploaded {uploaded}/{len(paths)} file(s)."
+        if failures:
+            message += f" Failed: {'; '.join(failures[:5])}"
+        table_payload: Dict[str, Any] = {
+            "title": "Upload",
+            "columns": [],
+            "rows": [],
+            "actions": [],
+            "details": {"capabilities": {"tags": False, "select": "command"}},
+            "bulk": {"tags": False, "urls": False, "delete": False},
+        }
+        if combined_table.rows or combined_items:
+            try:
+                with pipeline_state_mod.use_pipeline_state(job_state):
+                    pipeline_state_mod.set_last_result_table(combined_table, combined_items, subject=None)
+                    table_payload = _table_payload()
+            except Exception:
+                pass
+        final_payload = {
+            **table_payload,
+            "ok": ok,
+            "code": 0 if ok else 1,
+            "command": f"upload {len(paths)} file(s)",
+            "error": "; ".join(failures),
+            "message": message,
+            "empty": not bool(table_payload.get("rows")),
+        }
+        with _JOBS_LOCK:
+            target = _JOBS.get(job_id)
+            if target is not None:
+                if log_stream is not None:
+                    target["logs"] = _clean_job_logs(log_stream.text())
+                target.pop("log_stream", None)
+                target["result"] = final_payload
+                target["status"] = "completed" if ok else "failed"
+                target["error"] = "" if ok else "; ".join(failures)
+                target["status_text"] = "Completed" if ok else (target["error"] or "Failed")
+                target["percent"] = 100 if ok else min(99, int(target.get("percent") or 0))
+                for stage in target.get("stages", []):
+                    stage["state"] = "done" if ok else "failed"
+                    stage["percent"] = 100 if ok else int(stage.get("percent") or 0)
+                    stage["status"] = message
+                if log_stream is not None and job_number is not None:
+                    try:
+                        log_stream.write(f"[job #{job_number}] {'completed' if ok else 'failed'}\n")
+                        log_stream.flush()
+                    except Exception:
+                        pass
+                target["finished"] = time.time()
+                target["updated"] = target["finished"]
+    except Exception as exc:
+        with _JOBS_LOCK:
+            target = _JOBS.get(job_id)
+            if target is not None:
+                if log_stream is not None:
+                    target["logs"] = _clean_job_logs(log_stream.text())
+                target.pop("log_stream", None)
+                target["status"] = "failed"
+                target["error"] = str(exc)
+                target["status_text"] = str(exc)
+                if log_stream is not None and job_number is not None:
+                    try:
+                        log_stream.write(f"[job #{job_number}] failed: {exc}\n")
+                        log_stream.flush()
+                    except Exception:
+                        pass
+                target["finished"] = time.time()
+                target["updated"] = target["finished"]
+    finally:
+        try:
+            if previous_log_stream is not None:
+                sys_logger.set_thread_stream(previous_log_stream)
+        except Exception:
+            pass
+        try:
+            pipeline_state_mod._CTX_STATE.reset(state_token)
+        except Exception:
+            pass
+        with _JOBS_LOCK:
+            is_latest = job_id == _LATEST_JOB_ID
+        if is_latest:
+            _adopt_job_pipeline_state(job_state)
+
+
+def upload_commit(body: Dict[str, Any]) -> Dict[str, Any]:
+    global _LATEST_JOB_ID, _JOB_NUMBER_COUNTER
+    from pathlib import Path
+
+    raw_paths = body.get("paths")
+    if isinstance(raw_paths, str):
+        raw_paths = [raw_paths]
+    paths = [str(path).strip() for path in (raw_paths or []) if str(path or "").strip()]
+    if not paths:
+        raise ValueError("Select at least one file to upload.")
+    if len(paths) > 1000:
+        raise ValueError("Too many files selected at once.")
+    normalized_paths: List[str] = []
+    for raw_path in paths:
+        candidate = Path(raw_path).expanduser()
+        if not candidate.is_file():
+            raise ValueError(f"File not found: {raw_path}")
+        normalized_paths.append(str(candidate.resolve()))
+    plugin_name = str(body.get("plugin") or "hydrusnetwork").strip() or "hydrusnetwork"
+    instance_name = str(body.get("instance") or "").strip()
+    tags = _parse_tag_input(body.get("tags")) if body.get("tags") else []
+    if tags and not instance_name:
+        raise ValueError("Select a destination instance before applying tags.")
+    if tags:
+        for tag in tags:
+            if tag.lower().startswith("title:") and not tag.split(":", 1)[1].strip():
+                raise ValueError("Title cannot be empty.")
+
+    now = time.time()
+    job_id = uuid.uuid4().hex[:12]
+    command_text = f"upload {len(normalized_paths)} file(s)"
+    job = {
+        "id": job_id,
+        "number": 0,
+        "status": "queued",
+        "command": command_text,
+        "error": "",
+        "percent": 0,
+        "status_text": "Queued",
+        "created": now,
+        "updated": now,
+        "started": None,
+        "finished": None,
+        "stages": [{
+            "index": 0,
+            "label": "Upload",
+            "status": "",
+            "percent": 0,
+            "done": 0,
+            "total": len(normalized_paths),
+            "state": "queued",
+        }],
+        "transfers": {},
+        "events": [],
+        "event_seq": 0,
+        "result": None,
+        "logs": "",
+    }
+    with _JOBS_LOCK:
+        done_jobs = [key for key, value in _JOBS.items() if value.get("status") in {"completed", "failed"}]
+        if len(done_jobs) > 20:
+            for key in sorted(done_jobs, key=lambda k: _JOBS[k].get("updated") or 0)[: len(done_jobs) - 20]:
+                _JOBS.pop(key, None)
+        _JOB_NUMBER_COUNTER += 1
+        job["number"] = _JOB_NUMBER_COUNTER
+        _JOBS[job_id] = job
+        _LATEST_JOB_ID = job_id
+    thread = threading.Thread(
+        target=_run_upload_job,
+        args=(job_id, normalized_paths, plugin_name, instance_name, tags),
+        daemon=True,
+        name=f"medeia-upload-{job_id}",
+    )
+    thread.start()
+    return _job_snapshot(job_id) or {"ok": True, "job_id": job_id, "number": job["number"]}
+
+
+def pick_local_path(body: Dict[str, Any]) -> Dict[str, Any]:
+    global _LAST_PICK_DIR
+    mode = str(body.get("mode") or "file").strip().lower()
+    if mode not in {"file", "folder"}:
+        raise ValueError("Picker mode must be file or folder.")
+    title = str(body.get("title") or ("Select folder" if mode == "folder" else "Select file")).strip()
+    initial_raw = str(body.get("initial") or "").strip()
+    initial_dir = ""
+    if initial_raw:
+        try:
+            candidate = Path(initial_raw).expanduser()
+            if candidate.is_file():
+                candidate = candidate.parent
+            if candidate.is_dir():
+                initial_dir = str(candidate)
+        except Exception:
+            initial_dir = ""
+    if not initial_dir and _LAST_PICK_DIR and Path(_LAST_PICK_DIR).is_dir():
+        initial_dir = _LAST_PICK_DIR
+    with _DIALOG_LOCK:
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                root.attributes("-topmost", True)
+            except Exception:
+                pass
+            try:
+                if mode == "folder":
+                    selected = filedialog.askdirectory(
+                        parent=root,
+                        title=title,
+                        initialdir=initial_dir or None,
+                        mustexist=True,
+                    )
+                else:
+                    selected = filedialog.askopenfilename(
+                        parent=root,
+                        title=title,
+                        initialdir=initial_dir or None,
+                        filetypes=[("All files", "*.*")],
+                    )
+            finally:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+        except Exception as exc:
+            raise ValueError(f"Could not open native picker: {exc}")
+    selected_text = str(selected or "").strip()
+    if not selected_text:
+        return {"ok": True, "cancelled": True, "path": ""}
+    try:
+        selected_path = Path(selected_text)
+        _LAST_PICK_DIR = str(selected_path if selected_path.is_dir() else selected_path.parent)
+    except Exception:
+        pass
+    return {"ok": True, "cancelled": False, "path": selected_text}
+
+
 def _details_from_metadata(meta: Dict[str, Any], title: str = "Item Details") -> Dict[str, Any]:
     ordered_labels = ("Plugin", "Instance", "Path", "Hash", "Title", "Url", "Size", "Ext")
     field_by_label: Dict[str, Dict[str, Any]] = {}
     links: List[Dict[str, str]] = []
+    local_file_path = ""
     for label in ordered_labels:
         value = None
         for key, candidate in meta.items():
@@ -613,6 +1428,10 @@ def _details_from_metadata(meta: Dict[str, Any], title: str = "Item Details") ->
             }
             continue
         field_by_label[label] = {"label": label, "value": str(value)}
+        if label.lower() == "path":
+            candidate_path = resolve_view_file(value)
+            if candidate_path is not None:
+                local_file_path = str(candidate_path)
 
     extras_by_after: Dict[str, List[Dict[str, Any]]] = {}
     existing_labels = {key.lower() for key in field_by_label}
@@ -648,7 +1467,14 @@ def _details_from_metadata(meta: Dict[str, Any], title: str = "Item Details") ->
     for remaining in extras_by_after.values():
         fields.extend(remaining)
 
-    tags = meta.get("Tags") or meta.get("tags") or meta.get("tag") or []
+    raw_tags = meta.get("Tags") or meta.get("tags") or meta.get("tag") or []
+    if isinstance(raw_tags, str):
+        tag_items = [raw_tags] if raw_tags.strip() else []
+    elif isinstance(raw_tags, (list, tuple, set)):
+        tag_items = [str(tag) for tag in raw_tags if str(tag or "").strip()]
+    else:
+        tag_items = []
+    tags = [tag for tag in tag_items if not tag.strip().lower().startswith("title:")]
     namespace_tags: List[str] = []
     freeform_tags: List[str] = []
     try:
@@ -662,6 +1488,12 @@ def _details_from_metadata(meta: Dict[str, Any], title: str = "Item Details") ->
     for tag in namespace_tags:
         namespace, _sep, value = str(tag).partition(":")
         grouped.setdefault(namespace, []).append(value)
+    plugin_name = ""
+    for key, value in meta.items():
+        if str(key).lower() == "plugin" and value:
+            plugin_name = str(value).strip()
+            break
+    profile = _plugin_profile(plugin_name) if plugin_name else {"tags": True, "urls": False}
     return {
         "title": title,
         "fields": fields,
@@ -673,8 +1505,18 @@ def _details_from_metadata(meta: Dict[str, Any], title: str = "Item Details") ->
         "target": {
             "hash": str(meta.get("Hash") or meta.get("hash") or meta.get("hash_hex") or ""),
             "instance": str(meta.get("Instance") or meta.get("instance") or meta.get("store") or ""),
+            "plugin": plugin_name,
         },
-        "capabilities": {"tags": True, "select": "item"},
+        "capabilities": {
+            "tags": bool(profile.get("tags", True)),
+            "urls": bool(profile.get("urls")),
+            "title": bool(profile.get("tags", True)),
+            "delete_file": bool(local_file_path),
+            "delete_item": bool(profile.get("delete")) and bool(plugin_name) and bool(meta.get("Hash") or meta.get("hash") or meta.get("hash_hex")),
+            "delete_plugin": plugin_name if profile.get("delete") else "",
+            "file_path": local_file_path,
+            "select": "item",
+        },
     }
 
 
@@ -703,6 +1545,7 @@ def _table_payload() -> Dict[str, Any]:
     columns: List[str] = []
     rows: List[List[str]] = []
     actions: List[Dict[str, Any]] = []
+    row_plugins: List[str] = []
     title = ""
     if table is None:
         return {
@@ -711,6 +1554,7 @@ def _table_payload() -> Dict[str, Any]:
             "rows": rows,
             "actions": actions,
             "details": {"capabilities": {"tags": False, "select": "command"}},
+            "bulk": {"tags": False, "urls": False},
         }
     title = str(getattr(table, "title", "") or "")
     for index, row in enumerate(getattr(table, "rows", []) or [], 1):
@@ -722,6 +1566,14 @@ def _table_payload() -> Dict[str, Any]:
         if not columns:
             columns = [str(pair[0]) for pair in pairs if isinstance(pair, (list, tuple)) and pair]
         rows.append([str(pair[1] if isinstance(pair, (list, tuple)) and len(pair) > 1 else "") for pair in pairs])
+        row_plugin = ""
+        for pair in pairs:
+            if not isinstance(pair, (list, tuple)) or len(pair) < 2:
+                continue
+            if str(pair[0]).strip().lower() == "plugin":
+                row_plugin = str(pair[1]).strip()
+                break
+        row_plugins.append(row_plugin)
         fallback_item = items[index - 1] if index - 1 < len(items) else None
         actions.append(_row_action(table, row, index, fallback_item))
         payload = getattr(row, "payload", None)
@@ -744,26 +1596,37 @@ def _table_payload() -> Dict[str, Any]:
     view_item = any(action.get("view") == "item" for action in actions)
     if view_item and len(stored_items) == 1:
         candidate = _detail_payload(table, items[:1])
-        if not candidate.get("fields") and stored_items[0] is not None:
+        if stored_items[0] is not None:
             try:
-                candidate = _show_item(stored_items[0], 1).get("details") or candidate
+                shown = _show_item(stored_items[0], 1).get("details") or {}
+                if shown.get("fields"):
+                    candidate = shown
             except Exception:
                 pass
         if candidate:
             details = candidate
+    bulk_tags = False
+    bulk_urls = False
+    bulk_delete = False
+    for plugin_name in set(name for name in row_plugins if name):
+        profile = _plugin_profile(plugin_name)
+        bulk_tags = bulk_tags or bool(profile.get("tags"))
+        bulk_urls = bulk_urls or bool(profile.get("urls"))
+        bulk_delete = bulk_delete or bool(profile.get("delete"))
     return {
         "title": title,
         "columns": columns,
         "rows": rows,
         "actions": public,
         "details": details,
+        "bulk": {"tags": bulk_tags, "urls": bulk_urls, "delete": bulk_delete},
     }
 
 
 _ACTIONS = (
     {"id": "search", "flag": "-search", "label": "Search", "needs": ["query"]},
     {"id": "download", "flag": "-download", "label": "Download", "needs": ["url"]},
-    {"id": "add", "flag": "-add", "label": "Add to store", "needs": ["url", "plugin"]},
+    {"id": "add", "flag": "-add", "label": "Upload", "needs": ["path", "plugin"]},
 )
 
 
@@ -1715,52 +2578,123 @@ def _is_search_command(tokens: List[str]) -> bool:
     return False
 
 
-def _execute_tokens_payload(tokens: List[str], command_text: str) -> Dict[str, Any]:
+def _execute_tokens_payload(
+    tokens: List[str],
+    command_text: str,
+    *,
+    use_current_state: bool = False,
+) -> Dict[str, Any]:
     from SYS.pipeline_state import (
         get_display_table,
         get_last_execution_result,
         get_last_result_table,
     )
 
+    def _execute_once() -> Dict[str, Any]:
+        before_table = get_last_result_table()
+        before_display = get_display_table()
+        executor = _get_pipeline_executor()
+        try:
+            code = int(executor.execute_tokens(list(tokens)) or 0)
+        except SystemExit as exc:
+            code = int(exc.code or 0) if isinstance(exc.code, int) else 1
+        result = get_last_execution_result()
+        changed = (
+            get_last_result_table() is not before_table
+            or get_display_table() is not before_display
+        )
+        if code == 0 and not changed:
+            payload = {
+                "ok": True,
+                "code": 0,
+                "command": command_text,
+                "error": "",
+                "title": "",
+                "columns": [],
+                "rows": [],
+                "actions": [],
+                "details": {"capabilities": {"tags": False, "select": "command"}},
+                "empty": True,
+                "message": "No results found." if _is_search_command(tokens) else "",
+            }
+        else:
+            payload = {
+                "ok": code == 0,
+                "code": code,
+                "command": command_text,
+                "error": str(result.get("error") or ""),
+                **_table_payload(),
+            }
+        if not payload["ok"] and not payload["error"]:
+            payload["error"] = f"Command failed ({code})"
+        return payload
+
+    if use_current_state:
+        return _execute_once()
     with _JOB_RUN_LOCK:
         with _pipeline_context():
-            before_table = get_last_result_table()
-            before_display = get_display_table()
-            executor = _get_pipeline_executor()
+            return _execute_once()
+
+
+def _adopt_job_pipeline_state(job_state: Any) -> None:
+    """Copy completed background job state into the shared interactive pipeline state."""
+    global _SHARED_PIPELINE_STATE
+    from SYS import pipeline_state as pipeline_state_mod
+
+    with _PIPELINE_STATE_LOCK:
+        if _SHARED_PIPELINE_STATE is None:
+            _SHARED_PIPELINE_STATE = pipeline_state_mod.PipelineState()
+        shared = _SHARED_PIPELINE_STATE
+    attrs = (
+        "last_result_table",
+        "last_result_items",
+        "last_result_subject",
+        "display_table",
+        "display_items",
+        "display_subject",
+        "last_selection",
+        "current_stage_table",
+        "last_execution_result",
+        "result_table_history",
+        "result_table_forward",
+        "pipeline_values",
+        "last_search_query",
+    )
+    with _JOB_RUN_LOCK:
+        for attr in attrs:
             try:
-                code = int(executor.execute_tokens(list(tokens)) or 0)
-            except SystemExit as exc:
-                code = int(exc.code or 0) if isinstance(exc.code, int) else 1
-            result = get_last_execution_result()
-            changed = (
-                get_last_result_table() is not before_table
-                or get_display_table() is not before_display
-            )
-            if code == 0 and not changed:
-                payload = {
-                    "ok": True,
-                    "code": 0,
-                    "command": command_text,
-                    "error": "",
-                    "title": "",
-                    "columns": [],
-                    "rows": [],
-                    "actions": [],
-                    "details": {"capabilities": {"tags": False, "select": "command"}},
-                    "empty": True,
-                    "message": "No results found." if _is_search_command(tokens) else "",
-                }
-            else:
-                payload = {
-                    "ok": code == 0,
-                    "code": code,
-                    "command": command_text,
-                    "error": str(result.get("error") or ""),
-                    **_table_payload(),
-                }
-    if not payload["ok"] and not payload["error"]:
-        payload["error"] = f"Command failed ({code})"
-    return payload
+                setattr(shared, attr, getattr(job_state, attr))
+            except Exception:
+                pass
+
+
+def _jobs_list_payload() -> Dict[str, Any]:
+    with _JOBS_LOCK:
+        ordered = sorted(
+            _JOBS.values(),
+            key=lambda item: (float(item.get("updated") or 0), float(item.get("created") or 0)),
+            reverse=True,
+        )[:50]
+        jobs = []
+        for job in ordered:
+            jobs.append({
+                "job_id": str(job.get("id") or ""),
+                "number": job.get("number"),
+                "status": str(job.get("status") or ""),
+                "command": str(job.get("command") or ""),
+                "error": str(job.get("error") or ""),
+                "percent": int(job.get("percent") or 0),
+                "status_text": str(job.get("status_text") or ""),
+                "stages": [dict(stage) for stage in job.get("stages", []) if isinstance(stage, dict)],
+                "transfers": [
+                    dict(item) for item in (job.get("transfers") or {}).values() if isinstance(item, dict)
+                ],
+                "created": job.get("created"),
+                "updated": job.get("updated"),
+                "started": job.get("started"),
+                "finished": job.get("finished"),
+            })
+    return {"ok": True, "jobs": jobs}
 
 
 def _job_snapshot(job_id: str, *, since: int = 0) -> Optional[Dict[str, Any]]:
@@ -1791,6 +2725,7 @@ def _job_snapshot(job_id: str, *, since: int = 0) -> Optional[Dict[str, Any]]:
         return {
             "ok": True,
             "job_id": job["id"],
+            "number": job.get("number"),
             "status": job["status"],
             "command": job.get("command") or "",
             "error": job.get("error") or "",
@@ -1901,8 +2836,18 @@ def _update_job_from_event(job: Dict[str, Any], payload: Dict[str, Any]) -> None
     job["updated"] = time.time()
 
 
-def _run_job(job_id: str, tokens: List[str], command_text: str, seed_items: Optional[List[Any]]) -> None:
-    with _JOB_RUN_LOCK:
+def _run_job(
+    job_id: str,
+    tokens: List[str],
+    command_text: str,
+    seed_items: Optional[List[Any]],
+    seed_table: Optional[Any] = None,
+) -> None:
+    from SYS import pipeline_state as pipeline_state_mod
+
+    job_state = pipeline_state_mod.PipelineState()
+    state_token = pipeline_state_mod._CTX_STATE.set(job_state)
+    try:
         with _JOBS_LOCK:
             job = _JOBS.get(job_id)
             if not job:
@@ -1922,6 +2867,15 @@ def _run_job(job_id: str, tokens: List[str], command_text: str, seed_items: Opti
             target = _JOBS.get(job_id)
             if target is not None:
                 target["log_stream"] = log_stream
+                job_number = target.get("number")
+            else:
+                job_number = None
+        if job_number is not None:
+            try:
+                log_stream.write(f"[job #{job_number}] started: {command_text}\n")
+                log_stream.flush()
+            except Exception:
+                pass
 
         def on_event(payload: Dict[str, Any]) -> None:
             with _JOBS_LOCK:
@@ -1938,16 +2892,22 @@ def _run_job(job_id: str, tokens: List[str], command_text: str, seed_items: Opti
                         del events[:-200]
                     target["result"] = None
 
-        with _pipeline_context():
+        with pipeline_state_mod.use_pipeline_state(job_state):
             try:
                 if hasattr(pipeline_ctx, "set_progress_event_callback"):
                     pipeline_ctx.set_progress_event_callback(on_event)
-                if seed_items is not None:
+                if seed_table is not None:
                     try:
-                        pipeline_ctx.set_last_result_items_only(list(seed_items))
+                        pipeline_state_mod.set_last_result_table(seed_table, list(seed_items or []))
+                        pipeline_state_mod.set_current_stage_table(seed_table)
                     except Exception:
                         pass
-                payload = _execute_tokens_payload(tokens, command_text)
+                elif seed_items is not None:
+                    try:
+                        pipeline_state_mod.set_last_result_items_only(list(seed_items))
+                    except Exception:
+                        pass
+                payload = _execute_tokens_payload(tokens, command_text, use_current_state=True)
                 with _JOBS_LOCK:
                     target = _JOBS.get(job_id)
                     if target is not None:
@@ -1961,6 +2921,13 @@ def _run_job(job_id: str, tokens: List[str], command_text: str, seed_items: Opti
                             tail_line = _tail_log_line(target.get("logs") or "")
                             if tail_line and tail_line.lower() not in error_text.lower():
                                 error_text = f"{error_text}: {tail_line}"
+                        if job_number is not None:
+                            try:
+                                state_word = "completed" if ok else "failed"
+                                log_stream.write(f"[job #{job_number}] {state_word}\n")
+                                log_stream.flush()
+                            except Exception:
+                                pass
                         target["error"] = error_text
                         target["status_text"] = "Completed" if ok else (target["error"] or "Failed")
                         stages = target.get("stages", [])
@@ -1988,6 +2955,12 @@ def _run_job(job_id: str, tokens: List[str], command_text: str, seed_items: Opti
                         target["status"] = "failed"
                         target["error"] = str(exc)
                         target["status_text"] = str(exc)
+                        if job_number is not None:
+                            try:
+                                log_stream.write(f"[job #{job_number}] failed: {exc}\n")
+                                log_stream.flush()
+                            except Exception:
+                                pass
                         target["finished"] = time.time()
                         target["updated"] = target["finished"]
             finally:
@@ -2009,6 +2982,15 @@ def _run_job(job_id: str, tokens: List[str], command_text: str, seed_items: Opti
                     sys_logger.set_thread_stream(previous_log_stream)
                 except Exception:
                     pass
+    finally:
+        try:
+            pipeline_state_mod._CTX_STATE.reset(state_token)
+        except Exception:
+            pass
+        with _JOBS_LOCK:
+            is_latest = job_id == _LATEST_JOB_ID
+        if is_latest:
+            _adopt_job_pipeline_state(job_state)
 
 
 def _start_job(
@@ -2016,12 +2998,15 @@ def _start_job(
     tokens: List[str],
     *,
     seed_items: Optional[List[Any]] = None,
+    seed_table: Optional[Any] = None,
 ) -> Dict[str, Any]:
+    global _LATEST_JOB_ID, _JOB_NUMBER_COUNTER
     labels = _preview_pipe_labels(tokens)
     now = time.time()
     job_id = uuid.uuid4().hex[:12]
     job = {
         "id": job_id,
+        "number": 0,
         "status": "queued",
         "command": command_text,
         "error": "",
@@ -2054,10 +3039,19 @@ def _start_job(
         if len(done_jobs) > 20:
             for key in sorted(done_jobs, key=lambda k: _JOBS[k].get("updated") or 0)[: len(done_jobs) - 20]:
                 _JOBS.pop(key, None)
+        _JOB_NUMBER_COUNTER += 1
+        job["number"] = _JOB_NUMBER_COUNTER
         _JOBS[job_id] = job
+        _LATEST_JOB_ID = job_id
     thread = threading.Thread(
         target=_run_job,
-        args=(job_id, list(tokens), command_text, list(seed_items) if seed_items is not None else None),
+        args=(
+            job_id,
+            list(tokens),
+            command_text,
+            list(seed_items) if seed_items is not None else None,
+            seed_table,
+        ),
         daemon=True,
         name=f"medeia-job-{job_id}",
     )
@@ -2128,7 +3122,7 @@ def _show_item(item: Any, index: int) -> Dict[str, Any]:
             if backend is not None:
                 metadata = backend.get_metadata(file_hash) or {}
                 if isinstance(metadata, dict):
-                    for key in ("path", "url", "ext", "mime", "file_id", "width", "height", "duration_ms"):
+                    for key in ("path", "url", "title", "name", "ext", "mime", "file_id", "width", "height", "duration_ms"):
                         value = metadata.get(key)
                         if value in (None, "", []):
                             continue
@@ -2159,15 +3153,509 @@ def _show_item(item: Any, index: int) -> Dict[str, Any]:
     }
 
 
+def _selected_row_contexts(indices: List[Any]) -> List[Dict[str, Any]]:
+    from SYS.pipeline_state import get_last_result_items, get_last_result_table
+
+    contexts: List[Dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    with _pipeline_context():
+        table = get_last_result_table()
+        rows = list(getattr(table, "rows", []) or []) if table is not None else []
+        items = list(get_last_result_items() or [])
+        for raw_index in indices:
+            try:
+                index = int(raw_index)
+            except (TypeError, ValueError):
+                continue
+            if index < 1 or index > len(rows):
+                raise ValueError(f"Row {index} is not available.")
+            row = rows[index - 1]
+            item = getattr(row, "payload", None)
+            if item is None and index - 1 < len(items):
+                item = items[index - 1]
+            data: Dict[str, Any] = {}
+            to_dict = getattr(item, "to_dict", None)
+            if callable(to_dict):
+                try:
+                    maybe = to_dict()
+                    if isinstance(maybe, dict):
+                        data = maybe
+                except Exception:
+                    data = {}
+            elif isinstance(item, dict):
+                data = dict(item)
+            full = data.get("full_metadata") if isinstance(data.get("full_metadata"), dict) else {}
+            meta = dict(full)
+            meta.update({key: value for key, value in data.items() if value not in (None, "")})
+            file_hash = str(meta.get("hash") or meta.get("hash_hex") or "").strip()
+            instance = str(meta.get("store") or meta.get("instance") or meta.get("Instance") or "").strip()
+            plugin = str(meta.get("provider") or meta.get("plugin") or meta.get("Plugin") or "").strip()
+            if not file_hash or not instance:
+                raise ValueError(f"Row {index} cannot be edited in bulk.")
+            key = (file_hash, instance)
+            if key in seen:
+                continue
+            seen.add(key)
+            contexts.append({
+                "index": index,
+                "hash": file_hash,
+                "instance": instance,
+                "plugin": plugin,
+                "item": item,
+                "data": data,
+                "meta": meta,
+                "title": str(data.get("title") or meta.get("title") or meta.get("name") or "").strip(),
+            })
+    return contexts
+
+
+def _selected_row_identities(indices: List[Any]) -> List[tuple[str, str, str]]:
+    return [
+        (str(ctx["hash"]), str(ctx["instance"]), str(ctx["plugin"]))
+        for ctx in _selected_row_contexts(indices)
+    ]
+
+
+def _backend_existing_tags(backend: Any, file_hash: str, config: Any) -> List[str]:
+    getter = getattr(backend, "get_tag", None)
+    if not callable(getter):
+        return []
+    try:
+        try:
+            raw_tags = getter(file_hash, config=config)
+        except TypeError:
+            raw_tags = getter(file_hash)
+    except Exception:
+        return []
+    if isinstance(raw_tags, tuple) and raw_tags:
+        raw_tags = raw_tags[0]
+    if isinstance(raw_tags, str):
+        raw_tags = [raw_tags]
+    if not isinstance(raw_tags, (list, tuple, set)):
+        return []
+    return [str(tag).strip() for tag in raw_tags if str(tag or "").strip()]
+
+
+def _evaluate_advanced_templates(
+    action: str,
+    indices: List[Any],
+    templates: List[str],
+) -> List[Dict[str, Any]]:
+    from SYS.config import load_config
+    from cmdlet import _shared as sh
+    from cmdlet._tag_utils import render_tag_value_templates
+
+    contexts = _selected_row_contexts(indices)
+    if not contexts:
+        raise ValueError("Select at least one row.")
+    config = load_config()
+    backends: Dict[str, Any] = {}
+    results: List[Dict[str, Any]] = []
+    for ctx in contexts:
+        instance = str(ctx["instance"])
+        if instance not in backends:
+            backend, _registry, _exc = sh.get_preferred_store_backend(config, instance, suppress_debug=True)
+            backends[instance] = backend
+        backend = backends[instance]
+        if backend is None:
+            results.append({
+                "index": ctx["index"],
+                "hash": ctx["hash"],
+                "instance": instance,
+                "title": ctx["title"],
+                "before": [],
+                "after": [],
+                "added": [],
+                "removed": [],
+                "resolved": [],
+                "unresolved": [f"{instance}: not configured"],
+            })
+            continue
+        existing = _backend_existing_tags(backend, str(ctx["hash"]), config)
+        item_for_render = ctx.get("item")
+        if item_for_render is None:
+            item_for_render = ctx.get("data") or {}
+        resolved, unresolved = render_tag_value_templates(
+            templates,
+            existing_tags=existing,
+            result=item_for_render,
+            row_index=int(ctx["index"]),
+        )
+        if action == "add":
+            invalid_title = [
+                tag for tag in resolved
+                if tag.lower().startswith("title:") and not tag.split(":", 1)[1].strip()
+            ]
+            if invalid_title:
+                resolved = [tag for tag in resolved if tag not in invalid_title]
+                unresolved = list(unresolved) + ["Title cannot be empty."]
+        else:
+            title_tags = [tag for tag in resolved if tag.lower().startswith("title:")]
+            resolved = [tag for tag in resolved if not tag.lower().startswith("title:")]
+            if title_tags:
+                unresolved = list(unresolved) + ["Title tags cannot be deleted; rename with a non-empty title: tag."]
+        if action == "add":
+            after = list(existing)
+            overwrite_namespaces = {
+                tag.split(":", 1)[0].strip().lower()
+                for tag in resolved
+                if ":" in tag and tag.split(":", 1)[0].strip()
+            }
+            if overwrite_namespaces:
+                after = [
+                    tag for tag in after
+                    if not (
+                        ":" in tag
+                        and tag.split(":", 1)[0].strip().lower() in overwrite_namespaces
+                    )
+                ]
+            existing_lower = {tag.lower() for tag in after}
+            for tag in resolved:
+                if tag.lower() not in existing_lower:
+                    after.append(tag)
+                    existing_lower.add(tag.lower())
+        else:
+            resolved_lower = {tag.lower() for tag in resolved}
+            after = [tag for tag in existing if tag.lower() not in resolved_lower]
+        before = list(existing)
+        before_lower = {tag.lower() for tag in before}
+        after_lower = {tag.lower() for tag in after}
+        results.append({
+            "index": ctx["index"],
+            "hash": ctx["hash"],
+            "instance": instance,
+            "title": ctx["title"],
+            "before": before,
+            "after": after,
+            "added": [tag for tag in after if tag.lower() not in before_lower],
+            "removed": [tag for tag in before if tag.lower() not in after_lower],
+            "resolved": resolved,
+            "unresolved": list(unresolved),
+        })
+    return results
+
+
+def preview_advanced_tags(body: Dict[str, Any]) -> Dict[str, Any]:
+    action = str(body.get("action") or "add").strip().lower()
+    if action not in {"add", "delete"}:
+        raise ValueError("Advanced tag action must be add or delete.")
+    templates = _parse_tag_templates(body.get("templates"))
+    if not templates:
+        raise ValueError("Enter at least one tag template.")
+    indices = body.get("indices") if isinstance(body.get("indices"), list) else []
+    if not indices:
+        raise ValueError("Select at least one row.")
+    items = _evaluate_advanced_templates(action, indices, templates)
+    return {
+        "ok": True,
+        "action": action,
+        "templates": templates,
+        "items": items,
+    }
+
+
+def apply_advanced_tags(body: Dict[str, Any]) -> Dict[str, Any]:
+    action = str(body.get("action") or "add").strip().lower()
+    if action not in {"add", "delete"}:
+        raise ValueError("Advanced tag action must be add or delete.")
+    templates = _parse_tag_templates(body.get("templates"))
+    if not templates:
+        raise ValueError("Enter at least one tag template.")
+    indices = body.get("indices") if isinstance(body.get("indices"), list) else []
+    if not indices:
+        raise ValueError("Select at least one row.")
+    contexts = _selected_row_contexts(indices)
+    if not contexts:
+        raise ValueError("Select at least one row.")
+    from SYS.config import load_config
+    from cmdlet import _shared as sh
+
+    config = load_config()
+    backends: Dict[str, Any] = {}
+    updated = 0
+    skipped: List[str] = []
+    failures: List[str] = []
+    evaluated = _evaluate_advanced_templates(action, indices, templates)
+    by_key = {(ctx["instance"], ctx["hash"]): ctx for ctx in contexts}
+    try:
+        from SYS.logger import log as _log
+
+        _log(f"Bulk advanced tag {action}: rows={indices} templates={templates}")
+    except Exception:
+        pass
+    for item in evaluated:
+        file_hash = str(item.get("hash") or "")
+        instance = str(item.get("instance") or "")
+        resolved = list(item.get("resolved") or [])
+        if not resolved:
+            skipped.append(f"{instance}:{file_hash[:8]}")
+            continue
+        ctx = by_key.get((instance, file_hash))
+        plugin_name = str((ctx or {}).get("plugin") or "")
+        if plugin_name and not _plugin_profile(plugin_name).get("tags"):
+            skipped.append(f"{instance}:{file_hash[:8]}")
+            continue
+        if instance not in backends:
+            backend, _registry, _exc = sh.get_preferred_store_backend(config, instance, suppress_debug=True)
+            backends[instance] = backend
+        backend = backends[instance]
+        if backend is None:
+            failures.append(f"{instance}: not configured")
+            continue
+        try:
+            method = getattr(backend, "add_tag" if action == "add" else "delete_tag", None)
+            if not callable(method):
+                failures.append(f"{instance}: tag mutation unsupported")
+                continue
+            try:
+                ok = bool(method(file_hash, resolved, config=config))
+            except TypeError:
+                ok = bool(method(file_hash, resolved))
+            if ok:
+                updated += 1
+            else:
+                failures.append(f"{instance}:{file_hash[:8]}")
+        except Exception as exc:
+            failures.append(f"{instance}:{file_hash[:8]} ({exc})")
+    message = f"{'Added' if action == 'add' else 'Removed'} template tags on {updated} item(s)."
+    if skipped:
+        message += f" Skipped: {len(skipped)}."
+    if failures:
+        message += f" Failed: {len(failures)} ({', '.join(failures[:5])})."
+    return {
+        "ok": bool(updated > 0 and not failures),
+        "updated": updated,
+        "failed": failures,
+        "skipped": skipped,
+        "message": message,
+        "title": f"Advanced tag {action}",
+        "columns": [],
+        "rows": [],
+        "actions": [],
+        "error": "" if not failures else message,
+    }
+
+
+def _bulk_edit_tags(
+    action: str,
+    indices: List[Any],
+    tags: List[str],
+    old: str,
+    new: str,
+) -> Dict[str, Any]:
+    identities = _selected_row_identities(indices)
+    if not identities:
+        raise ValueError("Select at least one row.")
+    from SYS.config import load_config
+    from cmdlet import _shared as sh
+
+    config = load_config()
+    backends: Dict[str, Any] = {}
+    updated = 0
+    skipped: List[str] = []
+    failures: List[str] = []
+
+    def _backend(instance: str) -> Any:
+        if instance in backends:
+            return backends[instance]
+        backend, _registry, _exc = sh.get_preferred_store_backend(config, instance, suppress_debug=True)
+        backends[instance] = backend
+        return backend
+
+    try:
+        from SYS.logger import log as _log
+
+        _log(f"Bulk tag {action}: rows={indices} tags={','.join(tags or [old, new])}")
+    except Exception:
+        pass
+
+    for file_hash, instance, plugin in identities:
+        if plugin and not _plugin_profile(plugin).get("tags"):
+            skipped.append(f"{instance}:{file_hash[:8]}")
+            continue
+        backend = _backend(instance)
+        if backend is None:
+            failures.append(f"{instance}: not configured")
+            continue
+        try:
+            if action == "add":
+                try:
+                    ok = bool(backend.add_tag(file_hash, tags, config=config))
+                except TypeError:
+                    ok = bool(backend.add_tag(file_hash, tags))
+            elif action == "delete":
+                try:
+                    ok = bool(backend.delete_tag(file_hash, tags, config=config))
+                except TypeError:
+                    ok = bool(backend.delete_tag(file_hash, tags))
+            else:
+                try:
+                    removed = bool(backend.delete_tag(file_hash, [old], config=config))
+                except TypeError:
+                    removed = bool(backend.delete_tag(file_hash, [old]))
+                try:
+                    added = bool(backend.add_tag(file_hash, [new], config=config)) if removed else False
+                except TypeError:
+                    added = bool(backend.add_tag(file_hash, [new])) if removed else False
+                ok = bool(removed and added)
+            if ok:
+                updated += 1
+            else:
+                failures.append(f"{instance}:{file_hash[:8]}")
+        except Exception as exc:
+            failures.append(f"{instance}:{file_hash[:8]} ({exc})")
+
+    message = f"{action.title()} tag on {updated} item(s)."
+    if skipped:
+        message += f" Skipped unsupported: {len(skipped)}."
+    if failures:
+        message += f" Failed: {len(failures)} ({', '.join(failures[:5])})."
+    return {
+        "ok": bool(updated > 0 and not failures),
+        "updated": updated,
+        "failed": failures,
+        "skipped": skipped,
+        "message": message,
+        "title": f"Bulk tag {action}",
+        "columns": [],
+        "rows": [],
+        "actions": [],
+        "error": "" if not failures else message,
+    }
+
+
+def _split_top_level_tag_commas(text: str) -> List[str]:
+    """Split tag input on commas outside quotes and function parentheses."""
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    quote = ""
+    escaped = False
+    for ch in str(text or ""):
+        if escaped:
+            buf.append(ch)
+            escaped = False
+            continue
+        if quote:
+            buf.append(ch)
+            if ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+            continue
+        if ch in "([{":
+            depth += 1
+            buf.append(ch)
+            continue
+        if ch in ")]}":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+            continue
+        if ch == "," and depth == 0:
+            piece = "".join(buf).strip()
+            if piece:
+                parts.append(piece)
+            buf = []
+            continue
+        buf.append(ch)
+    piece = "".join(buf).strip()
+    if piece:
+        parts.append(piece)
+    return parts
+
+
+def _unquote_tag_value(token: str) -> str:
+    text = str(token or "").strip()
+    if ":" not in text:
+        return text
+    namespace, value = text.split(":", 1)
+    stripped = value.strip()
+    if len(stripped) >= 2 and stripped[0] == stripped[-1] and stripped[0] in ("'", '"'):
+        inner = stripped[1:-1]
+        # Only strip wrapper quotes when the quoted value is the entire token value.
+        if inner.count(stripped[0]) == 0:
+            return f"{namespace}:{inner}"
+    return f"{namespace}:{stripped}" if stripped else f"{namespace}:"
+
+
+def _parse_tag_input(raw_tags: Any) -> List[str]:
+    items = raw_tags if isinstance(raw_tags, (list, tuple)) else [raw_tags]
+    out: List[str] = []
+    seen: set[str] = set()
+    for item in items:
+        for piece in _split_top_level_tag_commas(str(item or "")):
+            normalized = _unquote_tag_value(piece)
+            if not normalized or normalized in seen:
+                continue
+            seen.add(normalized)
+            out.append(normalized)
+    return out
+
+
+def _parse_tag_templates(raw_templates: Any) -> List[str]:
+    lines: List[str] = []
+    if isinstance(raw_templates, str):
+        lines = raw_templates.splitlines()
+    elif isinstance(raw_templates, (list, tuple)):
+        for item in raw_templates:
+            if isinstance(item, str):
+                lines.extend(item.splitlines())
+            else:
+                lines.extend(str(item or "").splitlines())
+    out: List[str] = []
+    seen: set[str] = set()
+    for line in lines:
+        for piece in _split_top_level_tag_commas(line):
+            normalized = _unquote_tag_value(piece)
+            if not normalized or normalized in seen:
+                continue
+            seen.add(normalized)
+            out.append(normalized)
+    return out
+
+
+def _validate_title_tag_edit(action: str, tags: List[str], old: str = "", new: str = "") -> None:
+    if action == "delete":
+        if any(tag.lower().startswith("title:") for tag in tags):
+            raise ValueError("Title tags cannot be deleted; rename the title with a non-empty title: tag instead.")
+        return
+    if action == "replace":
+        if old.lower().startswith("title:") and not new.lower().startswith("title:"):
+            raise ValueError("Title tags cannot be removed; replace with a non-empty title: tag.")
+        if new.lower().startswith("title:") and not new.split(":", 1)[1].strip():
+            raise ValueError("Title cannot be empty.")
+        return
+    if action == "add":
+        for tag in tags:
+            if tag.lower().startswith("title:") and not tag.split(":", 1)[1].strip():
+                raise ValueError("Title cannot be empty.")
+
+
 def edit_tags(body: Dict[str, Any]) -> Dict[str, Any]:
     action = str(body.get("action") or "").strip().lower()
     file_hash = str(body.get("hash") or "").strip()
     instance = str(body.get("instance") or "").strip()
     raw_tags = body.get("tags") if body.get("tags") is not None else body.get("tag")
-    tags = raw_tags if isinstance(raw_tags, list) else [raw_tags]
-    clean = [str(tag).strip() for tag in tags if str(tag or "").strip()]
+    clean = _parse_tag_input(raw_tags)
     if action not in {"add", "delete", "replace"}:
         raise ValueError("Tag action must be add, delete, or replace.")
+    raw_indices = body.get("indices")
+    if isinstance(raw_indices, list) and raw_indices:
+        old = str(body.get("old") or "").strip()
+        new = str(body.get("new") or (clean[0] if clean else "")).strip()
+        if action == "replace":
+            if not old or not new:
+                raise ValueError("Replace needs the old tag and the new tag.")
+            _validate_title_tag_edit(action, [new], old=old, new=new)
+            return _bulk_edit_tags(action, raw_indices, [new], old, new)
+        if not clean:
+            raise ValueError("Enter a tag.")
+        _validate_title_tag_edit(action, clean)
+        return _bulk_edit_tags(action, raw_indices, clean, "", "")
     if not file_hash or not instance:
         raise ValueError("Tag edit needs a hash and instance.")
     if action == "replace":
@@ -2175,12 +3663,16 @@ def edit_tags(body: Dict[str, Any]) -> Dict[str, Any]:
         new = str(body.get("new") or (clean[0] if clean else "")).strip()
         if not old or not new:
             raise ValueError("Replace needs the old tag and the new tag.")
+        _validate_title_tag_edit(action, [new], old=old, new=new)
+        if old.lower().startswith("title:") and new.lower().startswith("title:"):
+            return edit_tags({"action": "add", "hash": file_hash, "instance": instance, "tags": [new]})
         removed = edit_tags({"action": "delete", "hash": file_hash, "instance": instance, "tags": [old]})
         if not removed.get("ok"):
             return removed
         return edit_tags({"action": "add", "hash": file_hash, "instance": instance, "tags": [new]})
     if not clean:
         raise ValueError("Enter a tag.")
+    _validate_title_tag_edit(action, clean)
     flag = "-add" if action == "add" else "-delete"
     command = "metadata %s -instance %s -query %s %s" % (
         flag,
@@ -2190,11 +3682,297 @@ def edit_tags(body: Dict[str, Any]) -> Dict[str, Any]:
     )
     from SYS.cli_syntax import tokenize_command
 
+    try:
+        from SYS.logger import log as _log
+
+        _log(f"Tag {action}: instance={instance} hash={file_hash} tags={','.join(clean)}")
+    except Exception:
+        pass
     result = _execute_tokens_payload(tokenize_command(command), command)
     if not result.get("ok"):
         return result
     shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": "hydrusnetwork"}, 1)
     shown["command"] = command
+    return shown
+
+
+def edit_title(body: Dict[str, Any]) -> Dict[str, Any]:
+    file_hash = str(body.get("hash") or "").strip()
+    instance = str(body.get("instance") or "").strip()
+    raw_title = body.get("title") if body.get("title") is not None else body.get("value")
+    title = str(raw_title or "").strip()
+    if title.lower().startswith("title:"):
+        title = title.split(":", 1)[1].strip()
+    if not file_hash or not instance:
+        raise ValueError("Title edit needs a hash and instance.")
+    if not title:
+        raise ValueError("Title cannot be empty.")
+    command = "metadata -add -instance %s -query %s %s" % (
+        _quote(instance),
+        _quote("hash:%s" % file_hash),
+        _quote("title:%s" % title),
+    )
+    from SYS.cli_syntax import tokenize_command
+
+    try:
+        from SYS.logger import log as _log
+
+        _log(f"Title edit: instance={instance} hash={file_hash} title={title}")
+    except Exception:
+        pass
+    result = _execute_tokens_payload(tokenize_command(command), command)
+    if not result.get("ok"):
+        return result
+    shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": "hydrusnetwork"}, 1)
+    shown["command"] = command
+    return shown
+
+
+def _resolve_known_url_for_mutation(instance: str, file_hash: str, url: str) -> str:
+    try:
+        from SYS.config import load_config
+        from cmdlet import _shared as sh
+
+        backend, _registry, _exc = sh.get_preferred_store_backend(load_config(), instance, suppress_debug=True)
+        if backend is None:
+            return url
+        metadata = backend.get_metadata(file_hash) or {}
+        if not isinstance(metadata, dict):
+            return url
+        raw_urls = _raw_url_items(metadata.get("url"))
+        target = _strip_url_keys(url)
+        for raw in raw_urls:
+            if raw == url or _strip_url_keys(raw) == target:
+                return raw
+    except Exception:
+        pass
+    return url
+
+
+def _bulk_edit_urls(
+    action: str,
+    indices: List[Any],
+    urls: List[str],
+    old: str,
+    new: str,
+) -> Dict[str, Any]:
+    identities = _selected_row_identities(indices)
+    if not identities:
+        raise ValueError("Select at least one row.")
+    from SYS.config import load_config
+    from cmdlet import _shared as sh
+
+    config = load_config()
+    backends: Dict[str, Any] = {}
+    updated = 0
+    skipped: List[str] = []
+    failures: List[str] = []
+
+    def _backend(instance: str) -> Any:
+        if instance in backends:
+            return backends[instance]
+        backend, _registry, _exc = sh.get_preferred_store_backend(config, instance, suppress_debug=True)
+        backends[instance] = backend
+        return backend
+
+    try:
+        from SYS.logger import log as _log
+
+        _log(f"Bulk URL {action}: rows={indices} urls={','.join(_strip_url_keys(url) for url in (urls or [old, new]))}")
+    except Exception:
+        pass
+
+    for file_hash, instance, plugin_name in identities:
+        if plugin_name and not _plugin_profile(plugin_name).get("urls"):
+            skipped.append(f"{instance}:{file_hash[:8]}")
+            continue
+        backend = _backend(instance)
+        if backend is None:
+            failures.append(f"{instance}: not configured")
+            continue
+        try:
+            if action == "add":
+                try:
+                    ok = bool(backend.add_url(file_hash, urls, config=config))
+                except TypeError:
+                    ok = bool(backend.add_url(file_hash, urls))
+            elif action == "delete":
+                mutation_urls = [_resolve_known_url_for_mutation(instance, file_hash, url) for url in urls]
+                try:
+                    ok = bool(backend.delete_url(file_hash, mutation_urls, config=config))
+                except TypeError:
+                    ok = bool(backend.delete_url(file_hash, mutation_urls))
+            else:
+                mutation_old = _resolve_known_url_for_mutation(instance, file_hash, old)
+                try:
+                    removed = bool(backend.delete_url(file_hash, [mutation_old], config=config))
+                except TypeError:
+                    removed = bool(backend.delete_url(file_hash, [mutation_old]))
+                try:
+                    added = bool(backend.add_url(file_hash, [new], config=config)) if removed else False
+                except TypeError:
+                    added = bool(backend.add_url(file_hash, [new])) if removed else False
+                ok = bool(removed and added)
+            if ok:
+                updated += 1
+            else:
+                failures.append(f"{instance}:{file_hash[:8]}")
+        except Exception as exc:
+            failures.append(f"{instance}:{file_hash[:8]} ({exc})")
+
+    message = f"{action.title()} URL on {updated} item(s)."
+    if skipped:
+        message += f" Skipped unsupported: {len(skipped)}."
+    if failures:
+        message += f" Failed: {len(failures)} ({', '.join(failures[:5])})."
+    return {
+        "ok": bool(updated > 0 and not failures),
+        "updated": updated,
+        "failed": failures,
+        "skipped": skipped,
+        "message": message,
+        "title": f"Bulk URL {action}",
+        "columns": [],
+        "rows": [],
+        "actions": [],
+        "error": "" if not failures else message,
+    }
+
+
+def delete_items(body: Dict[str, Any]) -> Dict[str, Any]:
+    raw_indices = body.get("indices") if isinstance(body, dict) else None
+    if not isinstance(raw_indices, list) or not raw_indices:
+        raise ValueError("Select at least one row to delete.")
+    identities = _selected_row_identities(raw_indices)
+    if not identities:
+        raise ValueError("Select at least one row to delete.")
+    from SYS.config import load_config
+    from PluginCore.registry import get_plugin
+
+    config = load_config()
+    plugins: Dict[str, Any] = {}
+    updated = 0
+    skipped: List[str] = []
+    failures: List[str] = []
+    try:
+        from SYS.logger import log as _log
+
+        _log(f"Bulk delete items: rows={raw_indices}")
+    except Exception:
+        pass
+    for file_hash, instance, plugin_name in identities:
+        if plugin_name and not _plugin_profile(plugin_name).get("delete"):
+            skipped.append(f"{instance}:{file_hash[:8]}")
+            continue
+        name = plugin_name or "hydrusnetwork"
+        plugin_obj = plugins.get(name)
+        if plugin_obj is None:
+            try:
+                plugin_obj = get_plugin(name, config)
+            except Exception as exc:
+                failures.append(f"{name}: {exc}")
+                continue
+            plugins[name] = plugin_obj
+        deleter = getattr(plugin_obj, "delete_hash", None)
+        if not callable(deleter):
+            failures.append(f"{name}: delete unsupported")
+            continue
+        try:
+            ok = bool(deleter(file_hash, store_name=instance or None, reason="Deleted from Medeia GUI (bulk)"))
+            if ok:
+                updated += 1
+            else:
+                failures.append(f"{instance}:{file_hash[:8]}")
+        except Exception as exc:
+            failures.append(f"{instance}:{file_hash[:8]} ({exc})")
+    message = f"Deleted {updated} item(s) permanently (including trash)."
+    if skipped:
+        message += f" Skipped unsupported: {len(skipped)}."
+    if failures:
+        message += f" Failed: {len(failures)} ({', '.join(failures[:5])})."
+    return {
+        "ok": bool(updated > 0 and not failures),
+        "updated": updated,
+        "failed": failures,
+        "skipped": skipped,
+        "message": message,
+        "title": "Bulk delete",
+        "columns": [],
+        "rows": [],
+        "actions": [],
+        "error": "" if not failures else message,
+    }
+
+
+def edit_urls(body: Dict[str, Any]) -> Dict[str, Any]:
+    action = str(body.get("action") or "").strip().lower()
+    file_hash = str(body.get("hash") or "").strip()
+    instance = str(body.get("instance") or "").strip()
+    raw_urls = body.get("urls") if body.get("urls") is not None else body.get("url")
+    if isinstance(raw_urls, str):
+        raw_urls = [raw_urls]
+    clean = [str(url).strip() for url in (raw_urls or []) if str(url or "").strip()]
+    if action not in {"add", "delete", "replace"}:
+        raise ValueError("URL action must be add, delete, or replace.")
+    raw_indices = body.get("indices")
+    if isinstance(raw_indices, list) and raw_indices:
+        old = str(body.get("old") or "").strip()
+        new = str(body.get("new") or (clean[0] if clean else "")).strip()
+        if action == "replace":
+            if not old or not new:
+                raise ValueError("Replace needs the old URL and the new URL.")
+            return _bulk_edit_urls(action, raw_indices, [new], old, new)
+        if not clean:
+            raise ValueError("Enter a URL.")
+        for url in clean:
+            if not url.lower().startswith(("http://", "https://")):
+                raise ValueError(f"Invalid URL: {url}")
+        return _bulk_edit_urls(action, raw_indices, clean, "", "")
+    if not file_hash or not instance:
+        raise ValueError("URL edit needs a hash and instance.")
+    if action == "replace":
+        old = str(body.get("old") or "").strip()
+        new = str(body.get("new") or (clean[0] if clean else "")).strip()
+        if not old or not new:
+            raise ValueError("Replace needs the old URL and the new URL.")
+        remote = edit_urls({"action": "delete", "hash": file_hash, "instance": instance, "urls": [old]})
+        if not remote.get("ok"):
+            return remote
+        return edit_urls({"action": "add", "hash": file_hash, "instance": instance, "urls": [new]})
+    if not clean:
+        raise ValueError("Enter a URL.")
+    for url in clean:
+        if not url.lower().startswith(("http://", "https://")):
+            raise ValueError(f"Invalid URL: {url}")
+    try:
+        from SYS.logger import log as _log
+
+        _log(f"URL {action}: instance={instance} hash={file_hash} urls={','.join(_strip_url_keys(url) for url in clean)}")
+    except Exception:
+        pass
+    from SYS.config import load_config
+    from cmdlet import _shared as sh
+
+    config = load_config()
+    backend, _registry, _exc = sh.get_preferred_store_backend(config, instance, suppress_debug=True)
+    if backend is None:
+        raise ValueError(f"Instance '{instance}' is not configured.")
+    try:
+        if action == "add":
+            ok = bool(backend.add_url(file_hash, clean, config=config))
+        else:
+            mutation_urls = [_resolve_known_url_for_mutation(instance, file_hash, url) for url in clean]
+            ok = bool(backend.delete_url(file_hash, mutation_urls, config=config))
+    except TypeError:
+        if action == "add":
+            ok = bool(backend.add_url(file_hash, clean))
+        else:
+            mutation_urls = [_resolve_known_url_for_mutation(instance, file_hash, url) for url in clean]
+            ok = bool(backend.delete_url(file_hash, mutation_urls))
+    if not ok:
+        raise ValueError(f"URL {action} failed.")
+    shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": "hydrusnetwork"}, 1)
+    shown["command"] = f"{action} URL(s) on {instance}"
     return shown
 
 
@@ -2289,12 +4067,25 @@ def select_row(index: int) -> Dict[str, Any]:
             tokens = list(action.get("tokens") or []) if isinstance(action, dict) else []
             view = str(action.get("view") or "") if isinstance(action, dict) else ""
             if item is not None and view == "item":
+                try:
+                    from SYS import pipeline_state as _pipeline_state_mod
+
+                    _pipeline_state_mod.set_last_result_table_overlay(None, [item], subject=item)
+                except Exception:
+                    pass
                 return _show_item(item, index)
+            if view == "browse":
+                return _start_job(
+                    f"browse @{index}",
+                    [f"@{index}"],
+                    seed_items=items,
+                    seed_table=table,
+                )
             if tokens:
                 if bool(action.get("needs_destination")):
                     raise ValueError("Choose a destination plugin and instance before downloading.")
                 command = str(action.get("command") or f"@{index}")
-                return _start_job(command, [f"@{index}"])
+                return _start_job(command, [f"@{index}"], seed_items=items, seed_table=table)
             raise ValueError("That row has no follow-up action.")
 
 
@@ -2416,6 +4207,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, snapshot)
             return
+        if path == "/jobs":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._send(200, _jobs_list_payload())
+            return
         if path == "/catalog":
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Bad token"})
@@ -2498,6 +4295,10 @@ class Handler(BaseHTTPRequestHandler):
             "/run",
             "/select",
             "/tags",
+            "/tags/preview",
+            "/tags/advanced",
+            "/title",
+            "/urls",
             "/pipe",
             "/shutdown",
             "/history",
@@ -2506,6 +4307,12 @@ class Handler(BaseHTTPRequestHandler):
             "/plugins/available",
             "/plugins/install",
             "/plugins/test",
+            "/file/delete",
+            "/item/delete",
+            "/items/delete",
+            "/dialog/pick",
+            "/upload/stage",
+            "/upload/commit",
             "/token",
         }:
             self._send(404, {"ok": False, "error": "Not found"})
@@ -2570,6 +4377,68 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/tags":
                 self._send(200, edit_tags(body))
+                return
+            if path == "/tags/preview":
+                self._send(200, preview_advanced_tags(body))
+                return
+            if path == "/tags/advanced":
+                self._send(200, apply_advanced_tags(body))
+                return
+            if path == "/title":
+                self._send(200, edit_title(body))
+                return
+            if path == "/urls":
+                self._send(200, edit_urls(body))
+                return
+            if path == "/file/delete":
+                raw_path = str(body.get("path") or "").strip()
+                target = resolve_view_file(raw_path)
+                if target is None:
+                    raise ValueError("File not found or outside allowed media folders.")
+                try:
+                    target.unlink()
+                except Exception as exc:
+                    raise ValueError(f"Could not delete file: {exc}")
+                self._send(200, {"ok": True, "deleted": str(target)})
+                return
+            if path == "/item/delete":
+                plugin_name = str(body.get("plugin") or "hydrusnetwork").strip()
+                file_hash = str(body.get("hash") or "").strip()
+                instance = str(body.get("instance") or "").strip()
+                if not plugin_name or not file_hash or not instance:
+                    raise ValueError("Delete item needs plugin, hash, and instance.")
+                from SYS.config import load_config
+                from PluginCore.registry import get_plugin
+
+                plugin = get_plugin(plugin_name, load_config())
+                deleter = getattr(plugin, "delete_hash", None)
+                if not callable(deleter):
+                    raise ValueError(f"{plugin_name} does not support deletion.")
+                try:
+                    from SYS.logger import log as _log
+
+                    _log(f"Delete item: plugin={plugin_name} instance={instance} hash={file_hash}")
+                except Exception:
+                    pass
+                if not bool(deleter(file_hash, store_name=instance or None, reason="Deleted from Medeia GUI")):
+                    raise ValueError("Item deletion failed.")
+                self._send(200, {
+                    "ok": True,
+                    "deleted": file_hash,
+                    "message": f"Deleted {plugin_name} item {file_hash[:12]}… (including trash).",
+                })
+                return
+            if path == "/items/delete":
+                self._send(200, delete_items(body))
+                return
+            if path == "/dialog/pick":
+                self._send(200, pick_local_path(body))
+                return
+            if path == "/upload/stage":
+                self._send(200, stage_upload(body))
+                return
+            if path == "/upload/commit":
+                self._send(200, upload_commit(body))
                 return
             if path == "/pipe":
                 indices_value = body.get("indices") if isinstance(body.get("indices"), list) else None

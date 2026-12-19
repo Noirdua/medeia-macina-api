@@ -501,7 +501,17 @@ def _process_explicit_urls(
                     pass
 
                 if not handled:
-                    continue
+                    # Allow the generic direct downloader to handle explicit file
+                    # URLs when the matched plugin cannot download them.
+                    try:
+                        from urllib.parse import unquote, urlparse
+
+                        _filename = unquote(urlparse(str(url)).path or "").rstrip("/").rsplit("/", 1)[-1]
+                        _suffix = Path(_filename).suffix.lower().lstrip(".")
+                    except Exception:
+                        _suffix = ""
+                    if not _suffix:
+                        continue
 
             # Direct Download Fallback
             attempted_download = True
