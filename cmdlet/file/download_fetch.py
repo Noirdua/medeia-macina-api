@@ -721,33 +721,6 @@ def _process_provider_items(self,
                     pass
                 continue
 
-            if downloaded_path is None and magnet_spec and get_provider:
-                ald = None
-                try:
-                    ald = get_provider("alldebrid", config)
-                except Exception:
-                    ald = None
-                if ald is not None and hasattr(ald, "handle_url"):
-                    try:
-                        handled, payload = ald.handle_url(
-                            magnet_spec,
-                            output_dir=final_output_dir,
-                        )
-                    except TypeError:
-                        handled, payload = ald.handle_url(magnet_spec)
-                    except Exception:
-                        handled, payload = False, None
-                    if handled:
-                        plugin_downloaded, plugin_exit, plugin_handled = _consume_plugin_download_result(
-                            self,
-                            result=payload,
-                            config=config,
-                        )
-                        if plugin_handled:
-                            downloaded_count += plugin_downloaded
-                            if plugin_downloaded == 0:
-                                queued_magnet_submissions += 1
-                            continue
 
             if (downloaded_path is None and not attempted_provider_download
                     and isinstance(target, str) and target.startswith("http")):

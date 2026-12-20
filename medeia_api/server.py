@@ -42,12 +42,15 @@ from .config_api import (
     available_plugin_catalog,
     plugin_config_catalog,
     plugin_install_status,
+    plugin_tools_catalog,
     plugin_source_info,
     save_plugin_config,
+    run_plugin_tool,
     save_plugin_source,
     start_plugin_install,
     test_plugin_config,
     update_api_token,
+    upload_target_fields,
 )
 from .file_access import _allowed_media_roots, resolve_view_file
 from .table_details import _detail_payload, _details_from_metadata
@@ -347,6 +350,7 @@ def _run_upload_job(
     plugin_name: str,
     instance_name: str,
     tags: Optional[List[str]] = None,
+    targets: Optional[Dict[str, str]] = None,
 ) -> None:
     from pathlib import Path
     from SYS import logger as sys_logger
@@ -401,13 +405,25 @@ def _run_upload_job(
                             stage["percent"] = percent
                             stage["done"] = index - 1
                             stage["total"] = len(paths)
-                command = f"file -add {_quote(path)} -plugin {_quote(resolved_plugin)}"
+                tokens = ["file", "-add", path, "-plugin", resolved_plugin]
                 if instance_name:
-                    command += f" -instance {_quote(instance_name)}"
+                    tokens.extend(["-instance", instance_name])
+                query_parts: List[str] = []
+                for key, value in (targets or {}).items():
+                    key_text = str(key or "").strip()
+                    value_text = str(value or "").strip()
+                    if not key_text or not value_text:
+                        continue
+                    if any(ch in value_text for ch in ' \t\r\n,"[]'):
+                        value_text = '"' + value_text.replace('"', '') + '"'
+                    query_parts.append(f"{key_text}:{value_text}")
+                if query_parts:
+                    tokens.extend(["-query", ",".join(query_parts)])
                 if tags and instance_name:
-                    command += f" | metadata -add -instance {_quote(instance_name)} -tag {_quote(','.join(tags))}"
+                    tokens.extend(["|", "metadata", "-add", "-instance", instance_name, "-tag", ",".join(tags)])
+                command = " ".join(_quote(tok) if any(ch in tok for ch in ' \t"|') else tok for tok in tokens)
                 try:
-                    payload = _execute_tokens_payload(tokenize_command(command), command, use_current_state=True)
+                    payload = _execute_tokens_payload(tokens, command, use_current_state=True)
                 except Exception as exc:
                     payload = {"ok": False, "error": str(exc)}
                 if payload.get("ok"):
@@ -547,6 +563,19 @@ def upload_commit(body: Dict[str, Any]) -> Dict[str, Any]:
         normalized_paths.append(str(candidate.resolve()))
     plugin_name = str(body.get("plugin") or "hydrusnetwork").strip() or "hydrusnetwork"
     instance_name = str(body.get("instance") or "").strip()
+    raw_targets = body.get("targets") if isinstance(body.get("targets"), dict) else {}
+    targets: Dict[str, str] = {
+        str(key).strip(): str(value).strip()
+        for key, value in raw_targets.items()
+        if str(key or "").strip() and str(value or "").strip()
+    }
+    try:
+        field_specs = upload_target_fields(plugin_name, instance_name).get("fields") or []
+    except Exception:
+        field_specs = []
+    for field in field_specs:
+        if isinstance(field, dict) and field.get("required") and not targets.get(str(field.get("key") or "")):
+            raise ValueError(f"{field.get('label') or field.get('key')} is required for {plugin_name} uploads.")
     tags = _parse_tag_input(body.get("tags")) if body.get("tags") else []
     if tags and not instance_name:
         raise ValueError("Select a destination instance before applying tags.")
@@ -596,7 +625,7 @@ def upload_commit(body: Dict[str, Any]) -> Dict[str, Any]:
         _LATEST_JOB_ID = job_id
     thread = threading.Thread(
         target=_run_upload_job,
-        args=(job_id, normalized_paths, plugin_name, instance_name, tags),
+        args=(job_id, normalized_paths, plugin_name, instance_name, tags, targets),
         daemon=True,
         name=f"medeia-upload-{job_id}",
     )
@@ -847,6 +876,7 @@ def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             "instances": _plugin_instances(config, name),
             "query_fields": _plugin_query_fields(name, config),
             "supports_tags": bool(_plugin_profile(name).get("tags")),
+            "supports_upload": "add-file" in set(getattr(info, "supported_cmdlets", []) or []),
         })
     plugins.sort(key=lambda item: item["name"])
     commands: List[Dict[str, Any]] = []
@@ -2845,6 +2875,22 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, plugin_install_status())
             return
+        if path == "/tools":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._send(200, plugin_tools_catalog())
+            return
+        if path == "/upload/fields":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            from urllib.parse import parse_qs
+            params = parse_qs(parsed_url.query)
+            plugin_param = (params.get("plugin") or [""])[0]
+            instance_param = (params.get("instance") or [""])[0]
+            self._send(200, upload_target_fields(plugin_param, instance_param))
+            return
         if path == "/file":
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Bad token"})
@@ -2898,6 +2944,7 @@ class Handler(BaseHTTPRequestHandler):
             "/plugins/available",
             "/plugins/install",
             "/plugins/test",
+            "/tools/run",
             "/file/delete",
             "/item/delete",
             "/items/delete",
@@ -2951,6 +2998,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/plugins/test":
                 self._send(200, test_plugin_config(body))
+                return
+            if path == "/tools/run":
+                self._send(200, run_plugin_tool(body))
                 return
             if path == "/token":
                 self._send(200, update_api_token(body))

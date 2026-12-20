@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
 import re
+import sys
+import time
 
 from abc import ABC
 from dataclasses import dataclass, field
@@ -235,6 +238,95 @@ class Plugin(ABC):
     # Lines shown in `.config` when this plugin's section is open.
     # String or sequence of strings. Example: ("Get an API key at https://example.com/api",)
     CONFIG_HELP: Sequence[str] | str = ()
+
+    # Extra destination fields shown for upload-capable plugins (e.g. Matrix room).
+    UPLOAD_TARGET_FIELDS: Sequence[Dict[str, Any]] = ()
+
+    def upload_target_options(self, instance_name: Optional[str] = None) -> Dict[str, List[str]]:
+        """Optional dynamic choices for UPLOAD_TARGET_FIELDS."""
+        return {}
+
+    # Declarative plugin tools shown in the GUI Tools section.
+    # Each entry: {"id", "label", "description", "submit_label", "fields": [{"key", "label", "type", "required", "placeholder"}]}
+    PLUGIN_TOOLS: Sequence[Dict[str, Any]] = ()
+
+    def run_tool(self, tool_id: str, inputs: Dict[str, Any]) -> Dict[str, Any]:
+        """Run a declarative plugin tool and return a result payload."""
+        raise ValueError(f"{self.label} does not provide tool '{tool_id}'.")
+
+    def tool_extra(self, tool_id: str) -> Dict[str, Any]:
+        """Optional extra metadata for a tool (e.g. supported hosters)."""
+        return {}
+
+    def _tool_history_path(self) -> Optional[Path]:
+        try:
+            module = sys.modules.get(self.__class__.__module__)
+            module_file = getattr(module, "__file__", None)
+            if not module_file:
+                return None
+            return Path(module_file).resolve().parent / "tool_history.json"
+        except Exception:
+            return None
+
+    def _read_tool_history(self) -> List[Dict[str, Any]]:
+        path = self._tool_history_path()
+        if path is None:
+            return []
+        try:
+            if not path.exists():
+                return []
+            data = json.loads(path.read_text(encoding="utf-8"))
+            entries = data.get("entries") if isinstance(data, dict) else data
+            if not isinstance(entries, list):
+                return []
+            return [entry for entry in entries if isinstance(entry, dict)]
+        except Exception:
+            return []
+
+    def _write_tool_history(self, entries: List[Dict[str, Any]]) -> None:
+        path = self._tool_history_path()
+        if path is None:
+            return
+        try:
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"entries": entries}, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(path)
+        except Exception:
+            pass
+
+    def get_tool_history(self, tool_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        entries = self._read_tool_history()
+        if tool_id:
+            entries = [entry for entry in entries if str(entry.get("tool") or "") == str(tool_id)]
+        return entries[: max(0, int(limit))]
+
+    def append_tool_history(
+        self,
+        tool_id: str,
+        entry: Dict[str, Any],
+        limit_per_tool: int = 50,
+    ) -> None:
+        entries = self._read_tool_history()
+        record = {"tool": str(tool_id), "timestamp": time.time(), **dict(entry or {})}
+        entries = [record] + entries
+        kept: List[Dict[str, Any]] = []
+        counts: Dict[str, int] = {}
+        max_per_tool = max(1, int(limit_per_tool))
+        for item in entries:
+            key = str(item.get("tool") or "")
+            count = counts.get(key, 0)
+            if count >= max_per_tool:
+                continue
+            kept.append(item)
+            counts[key] = count + 1
+        self._write_tool_history(kept)
+
+    def clear_tool_history(self, tool_id: Optional[str] = None) -> None:
+        if tool_id:
+            entries = [item for item in self._read_tool_history() if str(item.get("tool") or "") != str(tool_id)]
+        else:
+            entries = []
+        self._write_tool_history(entries)
 
     # Files `.config -upload` may install into this plugin folder.
     # Each entry: dest filename, optional suffixes, optional name needles.

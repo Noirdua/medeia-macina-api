@@ -752,3 +752,161 @@ def update_api_token(body: Dict[str, Any]) -> Dict[str, Any]:
     save_config(config)
     _call_refresh_handler_settings()
     return {"ok": True, "token": raw_token, "auth": bool(raw_token)}
+
+
+def plugin_tools_catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    from PluginCore.registry import REGISTRY
+    from SYS.config import load_config
+
+    if config is None:
+        config = load_config()
+    tools: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for info in REGISTRY.iter_plugins():
+        name = str(getattr(info, "canonical_name", "") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        cls = info.plugin_class
+        specs = getattr(cls, "PLUGIN_TOOLS", ()) or ()
+        if not specs:
+            continue
+        plugin_label = name
+        try:
+            plugin_obj = cls(config)
+            plugin_label = str(getattr(plugin_obj, "label", name) or name)
+        except Exception:
+            pass
+        for raw in specs:
+            if not isinstance(raw, dict):
+                continue
+            tool_id = str(raw.get("id") or "").strip()
+            if not tool_id:
+                continue
+            fields: List[Dict[str, Any]] = []
+            for field in raw.get("fields") or ():
+                if not isinstance(field, dict):
+                    continue
+                key = str(field.get("key") or "").strip()
+                if not key:
+                    continue
+                fields.append({
+                    "key": key,
+                    "label": str(field.get("label") or key),
+                    "type": str(field.get("type") or "text"),
+                    "required": bool(field.get("required")),
+                    "placeholder": str(field.get("placeholder") or ""),
+                    "help": str(field.get("help") or ""),
+                    "default": field.get("default", ""),
+                    "choices": [str(c) for c in (field.get("choices") or [])],
+                })
+            extra: Dict[str, Any] = {}
+            history_enabled = bool(raw.get("history"))
+            history_entries: List[Dict[str, Any]] = []
+            try:
+                plugin_obj = cls(config)
+                extra_fn = getattr(plugin_obj, "tool_extra", None)
+                if callable(extra_fn):
+                    extra_val = extra_fn(tool_id)
+                    if isinstance(extra_val, dict):
+                        extra = extra_val
+                if history_enabled:
+                    hist_fn = getattr(plugin_obj, "get_tool_history", None)
+                    if callable(hist_fn):
+                        hist_val = hist_fn(tool_id, 25)
+                        if isinstance(hist_val, list):
+                            history_entries = [item for item in hist_val if isinstance(item, dict)]
+            except Exception:
+                pass
+            tool_entry: Dict[str, Any] = {
+                "plugin": name,
+                "plugin_label": plugin_label,
+                "id": tool_id,
+                "label": str(raw.get("label") or tool_id),
+                "description": str(raw.get("description") or ""),
+                "submit_label": str(raw.get("submit_label") or "Run"),
+                "fields": fields,
+                "history": history_enabled,
+                "history_entries": history_entries,
+            }
+            hosters = extra.get("hosters")
+            if isinstance(hosters, list):
+                tool_entry["hosters"] = [str(item) for item in hosters if str(item or '').strip()]
+            tools.append(tool_entry)
+    tools.sort(key=lambda item: (str(item.get("plugin_label") or "").lower(), str(item.get("label") or "").lower()))
+    return {"ok": True, "tools": tools}
+
+
+def run_plugin_tool(body: Dict[str, Any]) -> Dict[str, Any]:
+    from PluginCore.registry import get_plugin
+    from SYS.config import load_config
+
+    plugin_name = str((body or {}).get("plugin") or "").strip()
+    tool_id = str((body or {}).get("tool") or "").strip()
+    inputs = (body or {}).get("inputs") if isinstance((body or {}).get("inputs"), dict) else {}
+    if not plugin_name or not tool_id:
+        raise ValueError("Tool request needs plugin and tool ids.")
+    config = load_config()
+    plugin = get_plugin(plugin_name, config)
+    if plugin is None:
+        raise ValueError(f"Unknown plugin: {plugin_name}")
+    runner = getattr(plugin, "run_tool", None)
+    if not callable(runner):
+        raise ValueError(f"{plugin_name} does not provide tools.")
+    result = runner(tool_id, inputs)
+    if not isinstance(result, dict):
+        result = {"message": str(result)}
+    result.setdefault("ok", True)
+    result.setdefault("tool", tool_id)
+    result.setdefault("plugin", plugin_name)
+    return result
+
+
+def upload_target_fields(plugin_name: str, instance_name: str = "") -> Dict[str, Any]:
+    from PluginCore.registry import get_plugin
+    from SYS.config import load_config
+
+    name = str(plugin_name or "").strip()
+    instance = str(instance_name or "").strip()
+    if not name:
+        raise ValueError("Upload target request needs a plugin name.")
+    config = load_config()
+    plugin = get_plugin(name, config)
+    if plugin is None:
+        raise ValueError(f"Unknown plugin: {name}")
+    specs = getattr(plugin, "UPLOAD_TARGET_FIELDS", ()) or ()
+    fields: List[Dict[str, Any]] = []
+    for raw in specs:
+        if not isinstance(raw, dict):
+            continue
+        key = str(raw.get("key") or "").strip()
+        if not key:
+            continue
+        choices: List[str] = [str(c) for c in (raw.get("choices") or [])]
+        fields.append({
+            "key": key,
+            "label": str(raw.get("label") or key),
+            "type": str(raw.get("type") or "text"),
+            "required": bool(raw.get("required")),
+            "placeholder": str(raw.get("placeholder") or ""),
+            "help": str(raw.get("help") or ""),
+            "default": raw.get("default", ""),
+            "choices": choices,
+        })
+    if fields:
+        try:
+            options_fn = getattr(plugin, "upload_target_options", None)
+            options = options_fn(instance or None) if callable(options_fn) else {}
+            if isinstance(options, dict):
+                for field in fields:
+                    opts = options.get(field["key"])
+                    if isinstance(opts, (list, tuple)):
+                        merged = list(field.get("choices") or [])
+                        for opt in opts:
+                            text = str(opt or "").strip()
+                            if text and text not in merged:
+                                merged.append(text)
+                        field["choices"] = merged
+        except Exception:
+            pass
+    return {"ok": True, "plugin": name, "instance": instance, "fields": fields}
