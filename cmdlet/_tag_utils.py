@@ -1423,8 +1423,13 @@ def parse_tag_arguments(arguments: Sequence[str]) -> List[str]:
                     quote = None
                 continue
             if ch in {"'", '"'}:
+                # Only treat quotes at a value boundary as grouping delimiters.
+                # Apostrophes inside words/titles (e.g. "don't") are literal text
+                # and must not swallow the comma before the next tag.
+                prev = current[-1] if current else ""
+                if not prev or prev in " \t:=([{>,;":
+                    quote = ch
                 current.append(ch)
-                quote = ch
                 continue
             if ch == "(":
                 paren_depth += 1

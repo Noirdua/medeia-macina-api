@@ -434,6 +434,7 @@ class search_file(Cmdlet):
         plugin_names: List[str],
         original_plugin_arg: str,
         instance_name: Optional[str],
+        all_instances: bool = False,
         query: str,
         limit: int,
         limit_set: bool,
@@ -537,6 +538,8 @@ class search_file(Cmdlet):
                     search_filters = dict(provider_filters or {})
                     if instance_name and not search_filters.get("instance"):
                         search_filters["instance"] = str(instance_name).strip()
+                    if all_instances:
+                        search_filters["all_instances"] = True
                     if want_all:
                         search_filters["all"] = True
 
@@ -648,6 +651,7 @@ class search_file(Cmdlet):
         *,
         plugin_name: str,
         instance_name: Optional[str],
+        all_instances: bool = False,
         query: str,
         limit: int,
         limit_set: bool,
@@ -741,6 +745,8 @@ class search_file(Cmdlet):
             search_filters = dict(provider_filters or {})
             if instance_name and not search_filters.get("instance"):
                 search_filters["instance"] = str(instance_name).strip()
+            if all_instances:
+                search_filters["all_instances"] = True
 
             table_title = provider.get_table_title(query, search_filters).strip().rstrip(":")
             table_type = provider.get_table_type(query, search_filters)
@@ -831,6 +837,19 @@ class search_file(Cmdlet):
 
                 results_list.append(item_dict)
                 ctx.emit(item_dict)
+
+            total_results = getattr(provider, "last_search_total", None)
+            try:
+                total_count = int(total_results)
+            except (TypeError, ValueError):
+                total_count = len(results_list)
+            total_count = max(total_count, len(results_list))
+            try:
+                table_meta = table.get_table_metadata()
+                table_meta["total_results"] = total_count
+                table.set_table_metadata(table_meta)
+            except Exception:
+                pass
 
             publish_result_table(ctx, table, results_list, overlay=refresh_mode)
 
@@ -1048,6 +1067,10 @@ class search_file(Cmdlet):
         except Exception:
             pass
 
+        all_instances = str(instance_name or "").strip() in {"*", "all"}
+        if all_instances:
+            instance_name = None
+
         if not plugin_name and instance_name and not storage_backend:
             storage_backend = instance_name
 
@@ -1069,6 +1092,7 @@ class search_file(Cmdlet):
                     plugin_names=plugin_names,
                     original_plugin_arg=plugin_name,
                     instance_name=instance_name,
+                    all_instances=all_instances,
                     query=query,
                     limit=limit,
                     limit_set=limit_set,
@@ -1081,6 +1105,7 @@ class search_file(Cmdlet):
             return self._run_plugin_search(
                 plugin_name=plugin_names[0] if plugin_names else plugin_name,
                 instance_name=instance_name,
+                all_instances=all_instances,
                 query=query,
                 limit=limit,
                 limit_set=limit_set,

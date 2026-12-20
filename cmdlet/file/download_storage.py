@@ -1101,6 +1101,12 @@ def _preflight_explicit_url_duplicates(
         stdin_interactive = bool(sys.stdin and sys.stdin.isatty())
     except Exception:
         stdin_interactive = False
+    if stdin_interactive:
+        try:
+            if hasattr(pipeline_context, "is_background_job") and pipeline_context.is_background_job():
+                stdin_interactive = False
+        except Exception:
+            pass
 
     suspend = getattr(pipeline_context, "suspend_live_progress", None)
     cm: AbstractContextManager[Any] = nullcontext()
@@ -1112,6 +1118,14 @@ def _preflight_explicit_url_duplicates(
         except Exception:
             cm = nullcontext()
 
+    forced_policy = None
+    try:
+        raw_forced_policy = config.get("_duplicate_preflight_policy") if isinstance(config, dict) else None
+        if raw_forced_policy:
+            forced_policy = Download_File._normalize_duplicate_preflight_policy(raw_forced_policy)
+    except Exception:
+        forced_policy = None
+
     policy = "skip"
     with cm:
         console = get_stderr_console()
@@ -1121,7 +1135,13 @@ def _preflight_explicit_url_duplicates(
             pass
         setattr(table, "_rendered_by_cmdlet", True)
 
-        if stdin_interactive:
+        if forced_policy is not None:
+            policy = forced_policy
+            try:
+                console.print(f"Duplicate URL policy: {policy}")
+            except Exception:
+                pass
+        elif stdin_interactive:
             while True:
                 try:
                     raw_policy = Prompt.ask(
@@ -1143,9 +1163,28 @@ def _preflight_explicit_url_duplicates(
                 except Exception:
                     pass
         else:
-            policy = "skip"
+            stage_is_last = True
+            try:
+                stage_ctx = pipeline_context.get_stage_context()
+                if stage_ctx is not None:
+                    stage_is_last = bool(getattr(stage_ctx, "is_last_stage", True))
+            except Exception:
+                stage_is_last = True
+            policy = "skip" if stage_is_last else "ignore"
+
+    is_last_stage = True
+    try:
+        stage_ctx = pipeline_context.get_stage_context()
+        if stage_ctx is not None:
+            is_last_stage = bool(getattr(stage_ctx, "is_last_stage", True))
+    except Exception:
+        is_last_stage = True
 
     if policy == "cancel":
+        try:
+            pipeline_context.set_last_result_table_overlay(None, [])
+        except Exception:
+            pass
         try:
             pipeline_context.request_pipeline_stop(reason="duplicate-url cancelled", exit_code=0)
         except Exception:
@@ -1161,6 +1200,13 @@ def _preflight_explicit_url_duplicates(
         debug(
             f"Skipped {skipped} duplicate URL(s); processing remaining {len(filtered)}."
         )
+        if not is_last_stage:
+            # The duplicate table is informational; never let it masquerade as
+            # items emitted to downstream stages (e.g. add-file/metadata).
+            try:
+                pipeline_context.set_last_result_table_overlay(None, [])
+            except Exception:
+                pass
     return filtered, None, skipped
 
 

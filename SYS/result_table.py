@@ -1910,11 +1910,24 @@ class Table:
             If accept_args=False: List of 0-based indices, or None if cancelled
             If accept_args=True: Dict with "indices" and "args" keys, or None if cancelled
         """
-        if self.interactive:
+        background_job = False
+        try:
+            from SYS import pipeline as _pipeline_ctx
+
+            if hasattr(_pipeline_ctx, "is_background_job"):
+                background_job = bool(_pipeline_ctx.is_background_job())
+        except Exception:
+            background_job = False
+        if self.interactive or background_job:
             from SYS.rich_display import stdout_console
 
             stdout_console().print(self)
-            stdout_console().print(_rich().Panel(_rich().Text("Selection is disabled for this table.")))
+            message = (
+                "Selection is not available in a background job."
+                if background_job and not self.interactive
+                else "Selection is disabled for this table."
+            )
+            stdout_console().print(_rich().Panel(_rich().Text(message)))
             return None
 
         # Display the table
@@ -2131,6 +2144,13 @@ class Table:
         Returns:
             User's selected/entered value, or None if cancelled
         """
+        try:
+            from SYS import pipeline as _pipeline_ctx
+
+            if hasattr(_pipeline_ctx, "is_background_job") and _pipeline_ctx.is_background_job():
+                return None
+        except Exception:
+            pass
         if option_name not in self.input_options:
             print(f"Unknown option: {option_name}")
             return None

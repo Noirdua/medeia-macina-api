@@ -551,6 +551,25 @@ class Download_File(Cmdlet):
                 pass
 
             parsed = parse_cmdlet_args(args, self)
+            query_text = str(parsed.get("query") or "").strip()
+            if query_text:
+                kept_query_tokens: List[str] = []
+                duplicate_policy_override: Optional[str] = None
+                for raw_token in re.split(r"[,;]", query_text):
+                    token = raw_token.strip()
+                    if not token:
+                        continue
+                    key, sep, value = token.partition(":")
+                    if sep and key.strip().lower() in {"duplicate", "duplicates", "dedupe"}:
+                        normalized_policy = self._normalize_duplicate_preflight_policy(value)
+                        if normalized_policy:
+                            duplicate_policy_override = normalized_policy
+                            continue
+                    kept_query_tokens.append(token)
+                if duplicate_policy_override:
+                    parsed["query"] = ",".join(kept_query_tokens)
+                    if isinstance(config, dict):
+                        config["_duplicate_preflight_policy"] = duplicate_policy_override
             registry = self._load_provider_registry()
             selection_url_prefixes = self._selection_url_prefixes(registry)
             explicit_input = parsed.get("url")

@@ -1,0 +1,754 @@
+"""Plugin/API configuration catalog, save, and install helpers."""
+
+from __future__ import annotations
+
+import copy
+import threading
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+from . import API_CONFIG_SCHEMA
+
+
+_PLUGIN_INSTALL_LOCK = threading.Lock()
+_PLUGIN_INSTALL_STATE: Dict[str, Any] = {
+    "running": False,
+    "total": 0,
+    "completed": 0,
+    "current": "",
+    "phase": "",
+    "results": [],
+    "available": [],
+    "plugins": [],
+    "error": "",
+    "install_ok": True,
+    "started": 0.0,
+    "finished": 0.0,
+}
+
+
+def _call_refresh_handler_settings() -> Dict[str, Any]:
+    try:
+        from medeia_api import server as _server
+        return _server._refresh_handler_settings()
+    except Exception:
+        return {}
+
+
+_SENSITIVE_CONFIG_KEYS = {
+    "api",
+    "api_key",
+    "password",
+    "token",
+    "access_token",
+    "secret_key",
+}
+
+
+def _config_case_get(mapping: Any, key: str, default: Any = None) -> Any:
+    if not isinstance(mapping, dict):
+        return default
+    wanted = str(key or "").strip().lower()
+    for existing, value in mapping.items():
+        if str(existing or "").strip().lower() == wanted:
+            return value
+    return default
+
+
+def _config_case_set(mapping: Dict[str, Any], key: str, value: Any) -> None:
+    wanted = str(key or "").strip().lower()
+    for existing in list(mapping.keys()):
+        if str(existing or "").strip().lower() == wanted:
+            mapping[existing] = value
+            return
+    mapping[key] = value
+
+
+def _schema_field_is_secret(field: Dict[str, Any]) -> bool:
+    key = str(field.get("key") or "").strip().lower()
+    kind = str(field.get("type") or "").strip().lower()
+    return bool(field.get("secret")) or kind == "secret" or key in _SENSITIVE_CONFIG_KEYS
+
+
+def _plugin_config_names(info: Any) -> List[str]:
+    cls = info.plugin_class
+    names = [str(info.canonical_name or "").strip()]
+    names.append(str(getattr(cls, "PLUGIN_NAME", "") or "").strip())
+    names.extend(str(alias or "").strip() for alias in (getattr(cls, "PLUGIN_ALIASES", ()) or ()))
+    names.extend(str(alias or "").strip() for alias in (getattr(info, "alias_names", ()) or ()))
+    seen = set()
+    result = []
+    for name in names:
+        low = name.lower()
+        if not name or low in seen:
+            continue
+        seen.add(low)
+        result.append(name)
+    return result
+
+
+def _plugin_config_block(plugin_section: Dict[str, Any], names: List[str]) -> Tuple[Optional[str], Dict[str, Any]]:
+    folded = {str(key).lower(): key for key in plugin_section.keys()}
+    for name in names:
+        key = folded.get(name.lower())
+        if key is not None and isinstance(plugin_section.get(key), dict):
+            return key, dict(plugin_section[key])
+    for name in names:
+        key = folded.get(name.lower())
+        if key is not None:
+            return key, {}
+    return None, {}
+
+
+def _json_schema(schema: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    fields: List[Dict[str, Any]] = []
+    for field in schema or []:
+        if not isinstance(field, dict):
+            continue
+        cleaned: Dict[str, Any] = {}
+        for key in (
+            "key", "label", "type", "default", "required", "secret",
+            "choices", "placeholder", "help", "group",
+        ):
+            if key not in field or field.get(key) is None:
+                continue
+            value = field[key]
+            if key == "choices":
+                if isinstance(value, (list, tuple)):
+                    cleaned[key] = [
+                        str(item) for item in value
+                        if isinstance(item, (str, int, float, bool))
+                    ]
+                elif isinstance(value, (str, int, float, bool)):
+                    cleaned[key] = [str(value)]
+                continue
+            if key == "default" and not isinstance(value, (str, int, float, bool, list, dict)):
+                continue
+            if isinstance(value, (str, int, float, bool)):
+                cleaned[key] = value
+            elif key == "default" and isinstance(value, list):
+                cleaned[key] = [str(item) for item in value]
+        fields.append(cleaned)
+    return fields
+
+
+def _plugin_config_entry(info: Any, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    from SYS.plugin_config import get_plugin_schema
+    from SYS.config import normalize_multi_instance_plugin_block
+
+    name = str(info.canonical_name or "").strip()
+    schema = _json_schema(get_plugin_schema(name))
+    if not name or not schema:
+        return None
+    multi = bool(getattr(info, "is_multi_instance", False))
+    plugin_section = config.get("plugin") if isinstance(config, dict) else {}
+    if not isinstance(plugin_section, dict):
+        plugin_section = {}
+    block_key, raw_block = _plugin_config_block(plugin_section, _plugin_config_names(info))
+    label = name
+    helper = ""
+    description = str(getattr(info.plugin_class, "PLUGIN_DESCRIPTION", "") or "")
+    try:
+        plugin_obj = info.plugin_class(config)
+        label = str(getattr(plugin_obj, "label", label) or label)
+        helper_fn = getattr(plugin_obj, "config_helper_text", None)
+        if callable(helper_fn):
+            helper = str(helper_fn() or "")
+    except Exception:
+        pass
+
+    def values_from(source: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, bool]]:
+        values: Dict[str, Any] = {}
+        secret_set: Dict[str, bool] = {}
+        for field in schema:
+            key = str(field.get("key") or "")
+            raw = _config_case_get(source, key, None)
+            if raw is None:
+                raw = field.get("default", "")
+            if _schema_field_is_secret(field):
+                secret_set[key] = bool(raw not in (None, ""))
+                values[key] = ""
+            else:
+                values[key] = raw if raw is not None else ""
+        return values, secret_set
+
+    if multi:
+        schema_keys = {str(field.get("key") or "").strip().lower() for field in schema}
+        try:
+            normalized = normalize_multi_instance_plugin_block(name, raw_block, schema_keys=schema_keys)
+        except Exception:
+            normalized = {}
+        instances = []
+        for instance_name in sorted(normalized, key=lambda value: str(value).lower()):
+            source = normalized.get(instance_name)
+            if not isinstance(source, dict):
+                continue
+            values, secret_set = values_from(source)
+            instances.append({
+                "name": str(instance_name),
+                "values": values,
+                "secret_set": secret_set,
+            })
+        return {
+            "name": name,
+            "label": label,
+            "description": description,
+            "helper": helper,
+            "multi_instance": True,
+            "schema": schema,
+            "instances": instances,
+            "config_key": str(block_key or ""),
+        }
+    values, secret_set = values_from(raw_block)
+    return {
+        "name": name,
+        "label": label,
+        "description": description,
+        "helper": helper,
+        "multi_instance": False,
+        "schema": schema,
+        "values": values,
+        "secret_set": secret_set,
+        "config_key": str(block_key or ""),
+    }
+
+
+def _api_config_entry(config: Dict[str, Any]) -> Dict[str, Any]:
+    schema = _json_schema(list(API_CONFIG_SCHEMA))
+    plugin_section = config.get("plugin") if isinstance(config, dict) else {}
+    if not isinstance(plugin_section, dict):
+        plugin_section = {}
+    block_key = None
+    raw_block: Dict[str, Any] = {}
+    for key, value in plugin_section.items():
+        if str(key).lower() == "api" and isinstance(value, dict):
+            block_key = key
+            raw_block = dict(value)
+            break
+    values: Dict[str, Any] = {}
+    secret_set: Dict[str, bool] = {}
+    for field in schema:
+        key = str(field.get("key") or "")
+        raw = _config_case_get(raw_block, key, None)
+        if raw is None:
+            raw = field.get("default", "")
+        if _schema_field_is_secret(field):
+            secret_set[key] = bool(raw not in (None, ""))
+            values[key] = ""
+        else:
+            values[key] = raw if raw is not None else ""
+    return {
+        "name": "api",
+        "label": "Medeia API",
+        "description": "HTTP API service for Medeia-Macina.",
+        "helper": "Changes apply live where possible; host/port changes need an API restart.",
+        "multi_instance": False,
+        "schema": schema,
+        "values": values,
+        "secret_set": secret_set,
+        "config_key": str(block_key or ""),
+    }
+
+
+def _save_api_config(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config, save_config
+
+    action = str(body.get("action") or "save").strip().lower()
+    if action != "save":
+        raise ValueError("The API plugin does not use instances.")
+    schema_by_key = {str(field.get("key") or "").strip().lower(): field for field in API_CONFIG_SCHEMA}
+    values = body.get("values") if isinstance(body.get("values"), dict) else {}
+    config = load_config()
+    plugin_section = config.get("plugin")
+    if not isinstance(plugin_section, dict):
+        plugin_section = {}
+        config["plugin"] = plugin_section
+    block_key = None
+    for key in plugin_section.keys():
+        if str(key).lower() == "api":
+            block_key = key
+            break
+    block = plugin_section.get(block_key) if block_key is not None else {}
+    if not isinstance(block, dict):
+        block = {}
+    for raw_key, raw_value in values.items():
+        field = schema_by_key.get(str(raw_key or "").strip().lower())
+        if not field:
+            continue
+        key = str(field.get("key") or "")
+        if _schema_field_is_secret(field):
+            if raw_value is not None and str(raw_value) != "":
+                _config_case_set(block, key, str(raw_value))
+            continue
+        kind = str(field.get("type") or "text").strip().lower()
+        if kind == "bool":
+            value: Any = raw_value if isinstance(raw_value, bool) else str(raw_value or "").strip().lower() in {"1", "true", "yes", "on"}
+        elif kind == "int":
+            try:
+                value = int(raw_value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{field.get('label') or key} must be a whole number.") from exc
+        else:
+            value = "" if raw_value is None else str(raw_value)
+        _config_case_set(block, key, value)
+    plugin_section[block_key or "api"] = block
+    save_config(config)
+    _call_refresh_handler_settings()
+    return {"ok": True, "plugin": _api_config_entry(load_config())}
+
+
+def plugin_source_info() -> Dict[str, Any]:
+    from SYS.config import load_config
+    from PluginCore.source import plugin_source_branch, plugin_source_url
+
+    config = load_config()
+    return {
+        "ok": True,
+        "source": plugin_source_url(config),
+        "branch": plugin_source_branch(config),
+    }
+
+
+def _apply_plugin_source_fields(config: Dict[str, Any], body: Dict[str, Any]) -> bool:
+    from SYS.config import save_config
+
+    changed = False
+    if "source" in body:
+        config["plugin_source"] = str(body.get("source") or "").strip()
+        changed = True
+    if "branch" in body:
+        branch = str(body.get("branch") or "").strip()
+        config["plugin_source_branch"] = branch or "main"
+        changed = True
+    if changed:
+        save_config(config)
+    return changed
+
+
+def save_plugin_source(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config
+
+    config = load_config()
+    _apply_plugin_source_fields(config, body)
+    return plugin_source_info()
+
+
+def available_plugin_catalog(body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    from SYS.config import load_config
+    from PluginCore.source import available_plugins
+
+    body = body if isinstance(body, dict) else {}
+    config = load_config()
+    _apply_plugin_source_fields(config, body)
+    config = load_config()
+    rows = available_plugins(config)
+    result = plugin_source_info()
+    result["plugins"] = rows
+    return result
+
+
+def _plugin_install_update(**updates: Any) -> None:
+    with _PLUGIN_INSTALL_LOCK:
+        _PLUGIN_INSTALL_STATE.update(updates)
+
+
+def plugin_install_status() -> Dict[str, Any]:
+    import copy
+
+    with _PLUGIN_INSTALL_LOCK:
+        snapshot = copy.deepcopy(_PLUGIN_INSTALL_STATE)
+    snapshot["ok"] = True
+    return snapshot
+
+
+def _plugin_install_worker(names: List[str], force: bool) -> None:
+    import copy
+
+    from SYS.config import load_config
+    from PluginCore.source import available_plugins, install_from_catalog, sync_plugin_source
+
+    results: List[Dict[str, Any]] = []
+    all_ok = True
+    try:
+        config = load_config()
+        root = sync_plugin_source(config)
+        _plugin_install_update(phase="Plugin repository synced.")
+        for index, name in enumerate(names):
+            _plugin_install_update(current=name, phase=f"Installing {name}...", completed=index)
+
+            def progress(message: str, _name: str = name) -> None:
+                _plugin_install_update(current=_name, phase=str(message or f"Installing {_name}..."))
+
+            try:
+                rows = install_from_catalog(
+                    [name],
+                    config,
+                    source_root=root,
+                    force=force,
+                    progress=progress,
+                )
+            except Exception as exc:
+                rows = [
+                    {
+                        "name": name,
+                        "ok": False,
+                        "status": "fail",
+                        "from": "",
+                        "to": "",
+                        "source": "",
+                        "detail": str(exc),
+                    }
+                ]
+            if not rows or not all(bool(row.get("ok")) for row in rows):
+                all_ok = False
+            results.extend(rows)
+            try:
+                from PluginCore.registry import refresh_discovered_plugins
+
+                refresh_discovered_plugins()
+            except Exception:
+                pass
+            _plugin_install_update(
+                results=copy.deepcopy(results),
+                completed=index + 1,
+                phase=f"Finished {name}.",
+            )
+        try:
+            available = available_plugins(config)
+        except Exception:
+            available = []
+        try:
+            plugins = plugin_config_catalog().get("plugins", [])
+        except Exception:
+            plugins = []
+        _plugin_install_update(
+            running=False,
+            total=len(names),
+            completed=len(names),
+            current="",
+            phase="Complete." if all_ok else "Finished with errors.",
+            results=copy.deepcopy(results),
+            available=copy.deepcopy(available),
+            plugins=copy.deepcopy(plugins),
+            install_ok=bool(all_ok),
+            error="",
+            finished=time.time(),
+        )
+    except Exception as exc:
+        _plugin_install_update(
+            running=False,
+            current="",
+            phase="Failed.",
+            error=str(exc),
+            results=copy.deepcopy(results),
+            install_ok=False,
+            finished=time.time(),
+        )
+
+
+def start_plugin_install(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config
+
+    body = body if isinstance(body, dict) else {}
+    raw_names = body.get("names")
+    if isinstance(raw_names, str):
+        raw_names = [raw_names]
+    names: List[str] = []
+    seen: set[str] = set()
+    for item in raw_names if isinstance(raw_names, (list, tuple)) else []:
+        name = str(item or "").strip()
+        key = name.lower()
+        if name and key not in seen:
+            seen.add(key)
+            names.append(name)
+    if not names:
+        raise ValueError("Choose at least one plugin to install.")
+    if len(names) > 100:
+        raise ValueError("Too many plugins requested at once.")
+    config = load_config()
+    _apply_plugin_source_fields(config, body)
+    with _PLUGIN_INSTALL_LOCK:
+        if _PLUGIN_INSTALL_STATE.get("running"):
+            raise ValueError("Another plugin installation is already running.")
+        _PLUGIN_INSTALL_STATE.clear()
+        _PLUGIN_INSTALL_STATE.update({
+            "running": True,
+            "total": len(names),
+            "completed": 0,
+            "current": names[0],
+            "phase": f"Starting installation for {names[0]}...",
+            "results": [],
+            "available": [],
+            "plugins": [],
+            "error": "",
+            "install_ok": True,
+            "started": time.time(),
+            "finished": 0.0,
+        })
+        thread = threading.Thread(
+            target=_plugin_install_worker,
+            args=(list(names), bool(body.get("force"))),
+            name="medeia-plugin-install",
+            daemon=True,
+        )
+        thread.start()
+    snapshot = plugin_install_status()
+    snapshot["started_request"] = True
+    return snapshot
+
+
+def _test_api_plugin_config(values: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config
+
+    config = load_config()
+    entry = _api_config_entry(config)
+    merged = dict(entry.get("values") or {})
+    for raw_key, raw_value in values.items():
+        key = str(raw_key or "").strip().lower()
+        for existing in list(merged.keys()):
+            if str(existing).strip().lower() == key:
+                merged[existing] = raw_value
+                break
+        else:
+            merged[key] = raw_value
+    host = str(merged.get("host") or "").strip()
+    port_raw = merged.get("port")
+    try:
+        port = int(port_raw)
+    except (TypeError, ValueError):
+        port = 0
+    enabled = bool(merged.get("enabled"))
+    errors = []
+    if not host:
+        errors.append("Host is required.")
+    if port < 1 or port > 65535:
+        errors.append("Port must be between 1 and 65535.")
+    if not enabled:
+        errors.append("API plugin is not enabled.")
+    if errors:
+        return {"ok": False, "plugin": "api", "status": "error", "detail": " ".join(errors)}
+    return {
+        "ok": True,
+        "plugin": "api",
+        "status": "ok",
+        "detail": f"API settings look valid (http://{host}:{port}/status).",
+    }
+
+
+def test_plugin_config(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config
+    from PluginCore.registry import REGISTRY
+
+    body = body if isinstance(body, dict) else {}
+    plugin_name = str(body.get("plugin") or "").strip()
+    if not plugin_name:
+        raise ValueError("Plugin name is required.")
+    instance = str(body.get("instance") or "").strip() or None
+    values = body.get("values") if isinstance(body.get("values"), dict) else {}
+    if plugin_name.lower() == "api":
+        return _test_api_plugin_config(values)
+    info = REGISTRY.get(plugin_name)
+    if info is None:
+        raise ValueError(f"Unknown plugin: {plugin_name}")
+    try:
+        plugin_obj = info.plugin_class(load_config())
+        tester = getattr(plugin_obj, "test_connection", None)
+        if callable(tester):
+            try:
+                result = tester(instance=instance, values=values)
+            except TypeError:
+                result = tester()
+        else:
+            result = plugin_obj.test_connection(instance=instance, values=values)
+    except Exception as exc:
+        result = {"ok": False, "detail": str(exc)}
+    if isinstance(result, bool):
+        result = {"ok": result}
+    if not isinstance(result, dict):
+        result = {"ok": False, "detail": str(result or "Connection test failed.")}
+    normalized = dict(result)
+    normalized["ok"] = bool(normalized.get("ok"))
+    normalized.setdefault("plugin", str(info.canonical_name or plugin_name))
+    normalized.setdefault("status", "ok" if normalized["ok"] else "error")
+    normalized.setdefault("detail", "Connection successful." if normalized["ok"] else "Connection failed.")
+    if instance:
+        normalized.setdefault("instance", instance)
+    return normalized
+
+
+def plugin_config_catalog() -> Dict[str, Any]:
+    from SYS.config import load_config
+    from PluginCore.registry import REGISTRY
+
+    config = load_config()
+    entries = []
+    for info in REGISTRY.iter_plugins():
+        try:
+            entry = _plugin_config_entry(info, config)
+        except Exception:
+            entry = None
+        if entry:
+            entries.append(entry)
+    entries.append(_api_config_entry(config))
+    entries.sort(key=lambda item: str(item.get("name") or "").lower())
+    return {"ok": True, "plugins": entries}
+
+
+def save_plugin_config(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import (
+        load_config,
+        normalize_multi_instance_plugin_block,
+        save_config,
+    )
+    from SYS.plugin_config import get_plugin_schema
+    from PluginCore.registry import REGISTRY
+
+    action = str(body.get("action") or "save").strip().lower()
+    if action not in {"save", "delete_instance"}:
+        raise ValueError("Unknown plugin config action.")
+    plugin_name = str(body.get("plugin") or "").strip()
+    if not plugin_name:
+        raise ValueError("Plugin name is required.")
+    if plugin_name.lower() == "api":
+        return _save_api_config(body)
+    info = REGISTRY.get(plugin_name)
+    if info is None:
+        raise ValueError(f"Unknown plugin: {plugin_name}")
+    schema = _json_schema(get_plugin_schema(info.canonical_name))
+    if not schema:
+        raise ValueError(f"Plugin '{info.canonical_name}' has no configurable settings.")
+    schema_by_key = {str(field.get("key") or "").strip().lower(): field for field in schema}
+    schema_keys = set(schema_by_key)
+    multi = bool(getattr(info, "is_multi_instance", False))
+    instance_name = str(body.get("instance") or "").strip()
+
+    config = load_config()
+    plugin_section = config.get("plugin")
+    if not isinstance(plugin_section, dict):
+        plugin_section = {}
+        config["plugin"] = plugin_section
+    block_key, raw_block = _plugin_config_block(plugin_section, _plugin_config_names(info))
+    block_key = block_key or str(info.canonical_name).lower()
+    if not isinstance(raw_block, dict):
+        raw_block = {}
+
+    if action == "delete_instance":
+        if not multi:
+            raise ValueError("This plugin does not use instances.")
+        if not instance_name:
+            raise ValueError("Instance name is required.")
+        normalized = normalize_multi_instance_plugin_block(
+            info.canonical_name, raw_block, schema_keys=schema_keys
+        )
+        existing_key = next(
+            (key for key in normalized if str(key).lower() == instance_name.lower()),
+            None,
+        )
+        if existing_key is None:
+            raise ValueError(f"Instance '{instance_name}' was not found.")
+        normalized.pop(existing_key, None)
+        if normalized:
+            plugin_section[block_key] = normalized
+        else:
+            plugin_section.pop(block_key, None)
+        save_config(config)
+        try:
+            if str(info.canonical_name or "").lower() == "api":
+                _call_refresh_handler_settings()
+        except Exception:
+            pass
+        return {"ok": True, "plugin": _plugin_config_entry(info, load_config())}
+
+    values = body.get("values") if isinstance(body.get("values"), dict) else {}
+
+    def apply_values(target: Dict[str, Any]) -> None:
+        for raw_key, raw_value in values.items():
+            field = schema_by_key.get(str(raw_key or "").strip().lower())
+            if not field:
+                continue
+            key = str(field.get("key") or "")
+            if _schema_field_is_secret(field):
+                if raw_value is None or str(raw_value) == "":
+                    continue
+                _config_case_set(target, key, str(raw_value))
+                continue
+            kind = str(field.get("type") or "text").strip().lower()
+            if kind == "boolean":
+                if isinstance(raw_value, bool):
+                    value: Any = raw_value
+                else:
+                    value = str(raw_value or "").strip().lower() in {"1", "true", "yes", "on"}
+            elif kind in {"integer", "int"}:
+                if raw_value in (None, ""):
+                    value = field.get("default", "") or ""
+                else:
+                    try:
+                        value = int(raw_value)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(f"{field.get('label') or key} must be a whole number.") from exc
+            elif kind == "float":
+                if raw_value in (None, ""):
+                    value = ""
+                else:
+                    try:
+                        value = float(raw_value)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(f"{field.get('label') or key} must be a number.") from exc
+            else:
+                value = "" if raw_value is None else str(raw_value)
+            if field.get("required") and (value is None or str(value).strip() == ""):
+                raise ValueError(f"{field.get('label') or key} is required.")
+            _config_case_set(target, key, value)
+
+    if multi:
+        if not instance_name:
+            raise ValueError("Instance name is required.")
+        normalized = normalize_multi_instance_plugin_block(
+            info.canonical_name, raw_block, schema_keys=schema_keys
+        )
+        existing_key = next(
+            (key for key in normalized if str(key).lower() == instance_name.lower()),
+            None,
+        )
+        target_name = existing_key or instance_name
+        target = dict(normalized.get(target_name) or {})
+        apply_values(target)
+        if _config_case_get(target, "NAME") in (None, ""):
+            _config_case_set(target, "NAME", target_name)
+        normalized[target_name] = target
+        plugin_section[block_key] = normalized
+    else:
+        target = dict(raw_block)
+        apply_values(target)
+        plugin_section[block_key] = target
+
+    save_config(config)
+    try:
+        if str(info.canonical_name or "").lower() == "api":
+            _call_refresh_handler_settings()
+    except Exception:
+        pass
+    return {"ok": True, "plugin": _plugin_config_entry(info, load_config())}
+
+
+def update_api_token(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.config import load_config, save_config
+
+    raw_token = str(body.get("token") or "").strip()
+    if "\n" in raw_token or "\r" in raw_token:
+        raise ValueError("Token must be a single line.")
+    if len(raw_token) > 512:
+        raise ValueError("Token is too long.")
+    config = load_config()
+    plugin_section = config.get("plugin")
+    if not isinstance(plugin_section, dict):
+        plugin_section = {}
+        config["plugin"] = plugin_section
+    api_block = plugin_section.get("api")
+    if not isinstance(api_block, dict):
+        api_block = {}
+    _config_case_set(api_block, "token", raw_token)
+    plugin_section["api"] = api_block
+    save_config(config)
+    _call_refresh_handler_settings()
+    return {"ok": True, "token": raw_token, "auth": bool(raw_token)}

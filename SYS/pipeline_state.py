@@ -187,6 +187,7 @@ def _is_selectable_table(table: Any) -> bool:
 @dataclass
 class PipelineState:
     current_context: Optional[PipelineStageContext] = None
+    background_job: bool = False
     last_search_query: Optional[str] = None
     pipeline_refreshed: bool = False
     last_items: List[Any] = field(default_factory=list)
@@ -218,6 +219,7 @@ class PipelineState:
 
     def reset(self) -> None:
         self.current_context = None
+        self.background_job = False
         self.last_search_query = None
         self.pipeline_refreshed = False
         self.last_items = []
@@ -311,6 +313,18 @@ def get_pipeline_stop() -> Optional[Dict[str, Any]]:
 def clear_pipeline_stop() -> None:
     state = _get_pipeline_state()
     state.pipeline_stop = None
+
+
+def set_background_job(value: bool = True) -> None:
+    state = _get_pipeline_state()
+    state.background_job = bool(value)
+
+
+def is_background_job() -> bool:
+    try:
+        return bool(getattr(_get_pipeline_state(), "background_job", False))
+    except Exception:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -1349,6 +1363,9 @@ __all__ = [
     "request_pipeline_stop",
     "get_pipeline_stop",
     "clear_pipeline_stop",
+    # Execution mode
+    "set_background_job",
+    "is_background_job",
     # Stage context
     "set_stage_context",
     "get_stage_context",

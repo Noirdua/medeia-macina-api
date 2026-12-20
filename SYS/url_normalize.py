@@ -57,7 +57,8 @@ def normalize_urls(value: Any) -> List[str]:
                     continue
                 if isinstance(item, str):
                     if item.strip():
-                        yield item
+                        for nested in _iter_raw_urls(item):
+                            yield nested
                 else:
                     text = str(item).strip()
                     if text:

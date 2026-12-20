@@ -8,7 +8,7 @@ import sys
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Callable
+from typing import Any, Dict, List, Optional, Sequence, Callable, Tuple
 
 from SYS.cmdlet_catalog import import_cmd_module
 from SYS.logger import debug, log
@@ -461,13 +461,21 @@ class PipelineExecutor:
 
     def _apply_quiet_background_flag(self, config: Any) -> Any:
         if isinstance(config, dict):
+            background_job = False
+            try:
+                from SYS import pipeline as _pipeline_ctx
+
+                if hasattr(_pipeline_ctx, "is_background_job"):
+                    background_job = bool(_pipeline_ctx.is_background_job())
+            except Exception:
+                background_job = False
             try:
                 from SYS.rich_display import terminal_supports_live_progress
 
                 is_tty = terminal_supports_live_progress()
             except Exception:
                 is_tty = False
-            config["_quiet_background_output"] = not is_tty
+            config["_quiet_background_output"] = background_job or not is_tty
         return config
 
     @staticmethod
@@ -1952,6 +1960,31 @@ class PipelineExecutor:
     def _exit_code(status: str) -> int:
         return 0 if status in {"completed", "paused_selection"} else 1
 
+    def _consume_pipeline_stop(
+        self, ctx: Any, cmd_name: str
+    ) -> Tuple[Optional[str], str, int]:
+        """Consume a stop requested by the just-finished stage."""
+        try:
+            stop_request = ctx.get_pipeline_stop() if hasattr(ctx, "get_pipeline_stop") else None
+        except Exception:
+            stop_request = None
+        if not isinstance(stop_request, dict):
+            return None, "", 0
+        reason = str(stop_request.get("reason") or "").strip()
+        try:
+            stop_code = int(stop_request.get("exit_code") or 0)
+        except Exception:
+            stop_code = 0
+        try:
+            if hasattr(ctx, "clear_pipeline_stop"):
+                ctx.clear_pipeline_stop()
+        except Exception:
+            pass
+        debug(f"Pipeline stopped after {cmd_name}: {reason or 'requested'}")
+        if stop_code:
+            return "failed", reason or f"Stage '{cmd_name}' requested stop", stop_code
+        return "completed", "", 0
+
     def execute_tokens(self, tokens: List[str]) -> int:
         from cmdlet import REGISTRY
 
@@ -2766,6 +2799,17 @@ class PipelineExecutor:
                                 pipeline_error = f"Stage '{cmd_name}' failed with exit code {normalized_ret}"
                                 self._keep_failed_stage_emits(ctx, stage_ctx)
                                 return self._exit_code(pipeline_status)
+
+                        stop_status, stop_error, stop_exit_code = (
+                            self._consume_pipeline_stop(ctx, cmd_name)
+                        )
+                        if stop_status is not None:
+                            pipeline_status = stop_status
+                            pipeline_error = stop_error
+                            if stop_status == "failed":
+                                self._keep_failed_stage_emits(ctx, stage_ctx)
+                                return stop_exit_code or self._exit_code(pipeline_status)
+                            return self._exit_code(pipeline_status)
 
                         if stage_index + 1 < len(stages):
                             try:

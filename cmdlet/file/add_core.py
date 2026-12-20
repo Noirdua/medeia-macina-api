@@ -847,6 +847,17 @@ class Add_File(Cmdlet):
                         skipped_payload = dict(skipped_item.to_dict())
                     else:
                         continue
+                    full_meta = (
+                        skipped_payload.get("full_metadata")
+                        if isinstance(skipped_payload.get("full_metadata"), dict)
+                        else {}
+                    )
+                    existing_hash = str(
+                        skipped_payload.get("hash")
+                        or skipped_payload.get("hash_hex")
+                        or full_meta.get("hash")
+                        or ""
+                    ).strip()
                     base_title = str(
                         skipped_payload.get("title")
                         or skipped_payload.get("name")
@@ -857,11 +868,19 @@ class Add_File(Cmdlet):
                     skipped_payload["store"] = str(
                         plugin_instance or effective_storage_backend_name or ""
                     )
+                    if existing_hash:
+                        skipped_payload["hash"] = existing_hash
                     skipped_payload["plugin"] = "hydrusnetwork"
                     skipped_payload["status"] = "already stored"
                     collected_payloads.append(skipped_payload)
+                    try:
+                        if not is_last_stage:
+                            ctx.emit(skipped_payload)
+                    except Exception:
+                        pass
                 except Exception:
                     continue
+            successes += len(skipped_duplicate_items)
 
         if collected_payloads and is_last_stage and (
             want_final_search_file or local_export_destination

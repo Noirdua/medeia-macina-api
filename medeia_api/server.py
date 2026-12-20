@@ -13,6 +13,66 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from . import API_CONFIG_SCHEMA, __version__
+from .row_helpers import (
+    _action_label,
+    _hydrus_session_url,
+    _plugin_for_store,
+    _plugin_profile,
+    _raw_url_items,
+    _row_action,
+    _row_is_browsable,
+    _row_plugin,
+    _strip_url_keys,
+    _url_list,
+)
+from .config_api import (
+    _api_config_entry,
+    _apply_plugin_source_fields,
+    _config_case_get,
+    _config_case_set,
+    _json_schema,
+    _plugin_config_block,
+    _plugin_config_entry,
+    _plugin_config_names,
+    _plugin_install_update,
+    _plugin_install_worker,
+    _save_api_config,
+    _schema_field_is_secret,
+    _test_api_plugin_config,
+    available_plugin_catalog,
+    plugin_config_catalog,
+    plugin_install_status,
+    plugin_source_info,
+    save_plugin_config,
+    save_plugin_source,
+    start_plugin_install,
+    test_plugin_config,
+    update_api_token,
+)
+from .file_access import _allowed_media_roots, resolve_view_file
+from .table_details import _detail_payload, _details_from_metadata
+from .probe import (
+    _DIRECT_FILE_EXT_KINDS,
+    _attach_probe_duplicate_check,
+    _format_rows,
+    _normalize_probe_result,
+    _probe_direct_file_info,
+    _probe_duplicate_check,
+    _probe_playwright_available,
+    probe,
+)
+from .job_logs import (
+    JobLogStream as _JobLogStream,
+    clean_job_logs as _clean_job_logs,
+    tail_log_line as _tail_log_line,
+)
+from .media_playback import (
+    _MPV_MEDIA_EXTENSIONS,
+    is_mpv_media_file,
+    is_mpv_media_url,
+    play_mpv_file,
+    play_mpv_url,
+)
 from .runtime import PACKAGE_ROOT, ensure_core_path, workspace_root
 
 ensure_core_path()
@@ -26,93 +86,10 @@ _JOBS_LOCK = threading.Lock()
 _JOB_RUN_LOCK = threading.RLock()
 _PIPELINE_EXECUTOR: Any = None
 _PIPELINE_LOCK = threading.Lock()
-_PROFILE_CACHE: Dict[str, Dict[str, Any]] = {}
 _SHARED_PIPELINE_STATE: Any = None
 _PIPELINE_STATE_LOCK = threading.Lock()
-_PLUGIN_INSTALL_LOCK = threading.Lock()
 _DIALOG_LOCK = threading.Lock()
 _LAST_PICK_DIR = ""
-_PLUGIN_INSTALL_STATE: Dict[str, Any] = {
-    "running": False,
-    "total": 0,
-    "completed": 0,
-    "current": "",
-    "phase": "",
-    "results": [],
-    "available": [],
-    "plugins": [],
-    "error": "",
-    "install_ok": True,
-    "started": 0.0,
-    "finished": 0.0,
-}
-
-
-class _JobLogStream:
-    """Bounded per-job log capture stream that also mirrors to the server log."""
-
-    def __init__(self, limit: int = 24000, mirror: Any = None) -> None:
-        self._limit = limit
-        self._mirror = mirror
-        self._chunks: List[str] = []
-        self._size = 0
-        self._lock = threading.Lock()
-
-    def write(self, text: Any) -> int:
-        value = str(text or "")
-        if not value:
-            return 0
-        if self._mirror is not None:
-            try:
-                self._mirror.write(value)
-            except Exception:
-                pass
-        with self._lock:
-            self._chunks.append(value)
-            self._size += len(value)
-            while self._size > self._limit and len(self._chunks) > 1:
-                removed = self._chunks.pop(0)
-                self._size -= len(removed)
-            if self._size > self._limit:
-                self._chunks = [self._chunks[-1][-self._limit:]]
-                self._size = len(self._chunks[0])
-        return len(value)
-
-    def flush(self) -> None:
-        if self._mirror is not None:
-            try:
-                self._mirror.flush()
-            except Exception:
-                pass
-
-    def isatty(self) -> bool:
-        return False
-
-    def text(self) -> str:
-        with self._lock:
-            return "".join(self._chunks)
-
-
-def _clean_job_logs(text: str) -> str:
-    import re
-
-    cleaned = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", str(text or ""))
-    cleaned = cleaned.replace("\r\n", "\n").replace("\r", "\n")
-    return cleaned.strip()
-
-
-def _tail_log_line(text: str) -> str:
-    border = "│┃┌┐└┘─━┏┓┗┛┣┫┳┻╋ "
-    for raw in reversed(str(text or "").splitlines()):
-        line = raw.strip()
-        if not line:
-            continue
-        if line[0] in border:
-            line = line.strip(border)
-            if not line:
-                continue
-        return line[:240]
-    return ""
 
 
 def _pipeline_context():
@@ -237,706 +214,6 @@ def _instances(config: Dict[str, Any]) -> List[str]:
         if isinstance(value, dict):
             names.append(str(value.get("NAME") or key))
     return names
-
-
-def _format_rows(url: str) -> List[Dict[str, Any]]:
-    from plugins.ytdlp.tooling import (
-        collapse_picker_formats,
-        get_selection_format_id,
-        is_browseable_format,
-        list_formats,
-    )
-
-    formats = list_formats(url, no_playlist=True, timeout_seconds=25) or []
-    rows: List[Dict[str, Any]] = []
-    seen_ids: set[str] = set()
-    for item in collapse_picker_formats(formats, include_audio_only=True):
-        if not isinstance(item, dict):
-            continue
-        if not is_browseable_format(item, include_audio_only=True):
-            continue
-        format_id = str(item.get("format_id") or "")
-        selector_id = get_selection_format_id(item) or format_id
-        if not selector_id or selector_id in seen_ids:
-            continue
-        seen_ids.add(selector_id)
-        vcodec = str(item.get("vcodec") or "none")
-        acodec = str(item.get("acodec") or "none")
-        if vcodec == "none" and acodec != "none":
-            kind = "audio"
-        elif vcodec != "none" and acodec != "none":
-            kind = "muxed"
-        elif vcodec != "none":
-            kind = "video"
-        else:
-            kind = "other"
-        height = item.get("height")
-        if not isinstance(height, (int, float)):
-            resolution_text = str(item.get("resolution") or item.get("format_note") or "")
-            import re
-
-            match = re.search(r"(\d{3,5})x(\d{3,5})", resolution_text)
-            height = int(match.group(2)) if match else 0
-        rows.append({
-            "id": selector_id,
-            "ext": str(item.get("ext") or ""),
-            "resolution": str(item.get("resolution") or item.get("format_note") or ""),
-            "size": int(item.get("filesize") or item.get("filesize_approx") or 0),
-            "vcodec": vcodec,
-            "acodec": acodec,
-            "kind": kind,
-            "height": int(height or 0),
-            "abr": float(item.get("abr") or 0),
-        })
-        if len(rows) >= 200:
-            break
-    return rows
-
-
-_DIRECT_FILE_EXT_KINDS = {
-    "pdf": "text", "epub": "text", "mobi": "text", "azw3": "text", "txt": "text",
-    "doc": "text", "docx": "text", "rtf": "text", "odt": "text", "djvu": "text",
-    "cbz": "text", "cbr": "text", "html": "text", "htm": "text", "md": "text",
-    "csv": "text", "json": "text", "xml": "text", "xls": "text", "xlsx": "text",
-    "ppt": "text", "pptx": "text",
-    "jpg": "image", "jpeg": "image", "png": "image", "gif": "image", "webp": "image",
-    "tif": "image", "tiff": "image", "bmp": "image", "svg": "image", "avif": "image",
-    "mp3": "audio", "wav": "audio", "flac": "audio", "ogg": "audio", "opus": "audio",
-    "m4a": "audio", "aac": "audio", "aiff": "audio", "wma": "audio",
-    "mp4": "video", "mkv": "video", "webm": "video", "avi": "video", "mov": "video",
-    "wmv": "video", "flv": "video", "m4v": "video", "mpg": "video", "mpeg": "video",
-    "ts": "video", "ogv": "video",
-    "zip": "file", "rar": "file", "7z": "file", "tar": "file", "gz": "file",
-    "bz2": "file", "xz": "file", "iso": "file",
-}
-
-
-def _probe_direct_file_info(url: str) -> Optional[Dict[str, Any]]:
-    from urllib.parse import unquote, urlparse
-
-    raw = str(url or "").strip()
-    if not raw.startswith(("http://", "https://")):
-        return None
-    try:
-        parsed = urlparse(raw)
-        path = unquote(parsed.path or "").rstrip("/")
-        filename = path.rsplit("/", 1)[-1].strip()
-    except Exception:
-        return None
-    if not filename or "." not in filename:
-        return None
-    ext = filename.rsplit(".", 1)[-1].strip().lower()
-    kind = _DIRECT_FILE_EXT_KINDS.get(ext)
-    if not kind:
-        return None
-    type_label = f"{ext.upper()} file"
-    return {
-        "id": "__direct__",
-        "label": filename,
-        "url": raw,
-        "format": type_label,
-        "ext": ext,
-        "size": 0,
-        "kind": kind,
-        "type_label": type_label,
-        "resolution": "",
-        "vcodec": "",
-        "acodec": "",
-        "source": "direct URL",
-    }
-
-
-def _probe_playwright_available() -> bool:
-    try:
-        from PluginCore.registry import get_plugin
-        from SYS.config import load_config
-
-        plugin = get_plugin("playwright", load_config())
-        return plugin is not None
-    except Exception:
-        return False
-
-
-def _normalize_probe_result(data: Dict[str, Any], plugin_name: str, url: str) -> Dict[str, Any]:
-    result = dict(data)
-    result.setdefault("ok", True)
-    result["plugin"] = str(result.get("plugin") or plugin_name)
-    result.setdefault("download_plugin", result["plugin"])
-    result.setdefault("title", "")
-    result.setdefault("extractor", "")
-    result.setdefault("uploader", "")
-    result.setdefault("duration", 0)
-    result.setdefault("url", url)
-    result.setdefault("playlist", False)
-    result.setdefault("entries", 0)
-    result.setdefault("formats", [])
-    result.setdefault("fields", [])
-    result.setdefault("options", [])
-    result.setdefault("editions", [])
-    result.setdefault("warning", "")
-    return result
-
-
-def _probe_duplicate_check(raw_urls: List[str]) -> Dict[str, Any]:
-    urls: List[str] = []
-    for raw in raw_urls:
-        text = str(raw or "").strip()
-        lowered = text.lower()
-        if text and lowered.startswith(("http://", "https://")) and text not in urls:
-            urls.append(text)
-    if not urls:
-        return {
-            "checked": False,
-            "duplicate": False,
-            "count": 0,
-            "matches": [],
-            "urls": [],
-            "summary": "No HTTP(S) URL to check.",
-        }
-    try:
-        from SYS.config import load_config
-        from cmdlet import _shared as sh
-        from cmdlet.file.download import Download_File, _init_storage
-
-        config = load_config()
-        init_storage = getattr(Download_File, "_init_storage", None) or _init_storage
-        storage, hydrus_available = init_storage(config)
-        if storage is None:
-            return {
-                "checked": False,
-                "duplicate": False,
-                "count": 0,
-                "matches": [],
-                "urls": urls,
-                "summary": "Storage is unavailable.",
-            }
-        refs_by_url = Download_File._collect_existing_url_match_refs_for_urls(
-            storage,
-            urls,
-            hydrus_available=hydrus_available,
-            config=config,
-        )
-        matches: List[Dict[str, Any]] = []
-        seen: set[tuple[str, str]] = set()
-        for original_url, refs in (refs_by_url or {}).items():
-            for ref in refs or []:
-                if not isinstance(ref, dict):
-                    continue
-                backend_name = str(ref.get("backend_name") or "").strip()
-                normalized_hash = sh.normalize_hash(str(ref.get("hash") or ""))
-                backend = ref.get("backend")
-                if ref.get("is_exact") and normalized_hash:
-                    candidate = Download_File._fetch_duplicate_metadata_for_hash(
-                        backend,
-                        backend_name=backend_name,
-                        file_hash=normalized_hash,
-                    )
-                else:
-                    item = ref.get("item")
-                    candidate = dict(item) if isinstance(item, dict) else {"hash": normalized_hash or "", "store": backend_name}
-                if not isinstance(candidate, dict):
-                    candidate = {}
-                if normalized_hash:
-                    candidate.setdefault("hash", normalized_hash)
-                candidate.setdefault("store", backend_name)
-                row = Download_File._build_duplicate_display_row(
-                    candidate,
-                    backend_name=backend_name,
-                    original_url=original_url,
-                )
-                meta = row.get("full_metadata") if isinstance(row.get("full_metadata"), dict) else {}
-                title = str(
-                    meta.get("title")
-                    or meta.get("Title")
-                    or row.get("title")
-                    or row.get("Title")
-                    or ""
-                )
-                key = (backend_name.lower(), normalized_hash or title)
-                if key in seen:
-                    continue
-                seen.add(key)
-                matches.append({
-                    "title": title,
-                    "store": backend_name,
-                    "instance": backend_name,
-                    "hash": normalized_hash or str(meta.get("hash") or row.get("hash") or ""),
-                    "ext": str(meta.get("ext") or row.get("ext") or ""),
-                    "size": meta.get("size_bytes") or meta.get("size") or row.get("size_bytes") or row.get("size") or 0,
-                    "url": original_url,
-                    "plugin": str(meta.get("plugin") or getattr(backend, "STORE_TYPE", "") or ""),
-                })
-        duplicate = bool(matches)
-        summary = (
-            f"Already in storage ({len(matches)} match{'es' if len(matches) != 1 else ''})."
-            if duplicate
-            else "Not found in configured storage."
-        )
-        return {
-            "checked": True,
-            "duplicate": duplicate,
-            "count": len(matches),
-            "matches": matches,
-            "urls": urls,
-            "summary": summary,
-        }
-    except Exception as exc:
-        return {
-            "checked": False,
-            "duplicate": False,
-            "count": 0,
-            "matches": [],
-            "urls": urls,
-            "error": str(exc),
-            "summary": "Duplicate check failed.",
-        }
-
-
-def _attach_probe_duplicate_check(result: Dict[str, Any], url: str) -> Dict[str, Any]:
-    result["duplicate_check"] = _probe_duplicate_check([url, str(result.get("url") or "")])
-    return result
-
-
-def probe(url: str) -> Dict[str, Any]:
-    direct_info = _probe_direct_file_info(url)
-    if direct_info is not None:
-        from urllib.parse import urlparse
-
-        host = (urlparse(str(url)).hostname or "").lower()
-        is_archive = host.endswith("archive.org")
-        tool_plugin = "archiveorg" if is_archive else "direct"
-        label = str(direct_info.get("label") or "").strip()
-        title = label.rsplit(".", 1)[0] if "." in label else label
-        result = _normalize_probe_result(
-            {
-                "ok": True,
-                "plugin": tool_plugin,
-                "download_plugin": "archiveorg" if is_archive else "",
-                "title": title,
-                "extractor": "Direct file",
-                "uploader": "",
-                "duration": 0,
-                "url": str(url),
-                "playlist": False,
-                "entries": 0,
-                "formats": [direct_info],
-                "fields": [],
-                "warning": "",
-            },
-            tool_plugin,
-            url,
-        )
-        return _attach_probe_duplicate_check(result, url)
-
-    plugin_name = ""
-    try:
-        from PluginCore.registry import get_plugin, match_plugin_name_for_url
-        from SYS.config import load_config
-
-        plugin_name = str(match_plugin_name_for_url(url) or "").strip()
-        if plugin_name and plugin_name.lower() not in {"ytdlp", "yt-dlp"}:
-            try:
-                plugin = get_plugin(plugin_name, load_config())
-                hook = getattr(plugin, "probe_url", None)
-                if callable(hook):
-                    data = hook(url)
-                    if isinstance(data, dict):
-                        return _attach_probe_duplicate_check(
-                            _normalize_probe_result(data, plugin_name, url),
-                            url,
-                        )
-            except Exception as exc:
-                return _attach_probe_duplicate_check(
-                    _normalize_probe_result(
-                        {
-                            "ok": True,
-                            "title": "",
-                            "extractor": plugin_name,
-                            "url": url,
-                            "formats": [],
-                            "fields": [],
-                            "warning": f"{plugin_name} probe failed: {exc}",
-                        },
-                        plugin_name,
-                        url,
-                    ),
-                    url,
-                )
-    except Exception:
-        pass
-
-    from plugins.ytdlp.tooling import probe_url
-
-    formats_state: Dict[str, Any] = {"rows": [], "error": ""}
-
-    def _formats_worker() -> None:
-        try:
-            formats_state["rows"] = _format_rows(url)
-        except Exception as exc:
-            formats_state["error"] = str(exc)
-
-    worker = threading.Thread(target=_formats_worker, daemon=True, name="medeia-probe-formats")
-    worker.start()
-    info = probe_url(url, no_playlist=True, timeout_seconds=40) or {}
-    worker.join(timeout=30)
-    if not info.get("title") and not info.get("extractor"):
-        try:
-            retry = probe_url(url, no_playlist=True, timeout_seconds=15) or {}
-            if retry.get("title") or retry.get("extractor"):
-                info = retry
-        except Exception:
-            pass
-    entries = info.get("entries") if isinstance(info.get("entries"), list) else []
-    warning = formats_state["error"]
-    if not info.get("title") and not info.get("extractor") and plugin_name:
-        warning = warning or f"{plugin_name} did not return probe metadata for this URL."
-    result = _normalize_probe_result(
-        {
-            "ok": True,
-            "plugin": "ytdlp",
-            "download_plugin": "ytdlp",
-            "title": info.get("title") or "",
-            "extractor": info.get("extractor") or "",
-            "uploader": info.get("uploader") or "",
-            "duration": info.get("duration") or 0,
-            "url": info.get("webpage_url") or url,
-            "playlist": bool(entries),
-            "entries": len(entries),
-            "formats": formats_state["rows"],
-            "fields": [],
-            "warning": warning,
-        },
-        "ytdlp",
-        url,
-    )
-
-    if not result.get("formats"):
-        direct_info = _probe_direct_file_info(url)
-        if direct_info:
-            result["formats"] = [direct_info]
-            result["extractor"] = "Direct file"
-            if not result.get("title"):
-                result["title"] = str(direct_info.get("label") or "")
-            if str(plugin_name or "").lower() == "archiveorg":
-                result["plugin"] = "archiveorg"
-                result["download_plugin"] = "archiveorg"
-            else:
-                result["plugin"] = "direct"
-                result["download_plugin"] = ""
-            result["warning"] = ""
-        elif _probe_playwright_available():
-            result["formats"] = [{
-                "id": "__screenshot__",
-                "label": "Capture page screenshot (Playwright)",
-                "url": url,
-                "format": "Screenshot",
-                "ext": "webp",
-                "size": 0,
-                "kind": "screenshot",
-                "type_label": "Screenshot",
-                "resolution": "full page",
-                "vcodec": "",
-                "acodec": "",
-                "source": "playwright",
-            }]
-            result["plugin"] = "playwright"
-            result["download_plugin"] = "playwright"
-            if str(result.get("extractor") or "").strip().lower() in {"", "generic"}:
-                result["extractor"] = "Web page"
-            result["warning"] = "No direct file or media formats detected. You can capture a page screenshot with Playwright."
-        elif not result.get("warning"):
-            result["warning"] = "No downloadable file or media formats detected for this URL."
-
-    return _attach_probe_duplicate_check(result, url)
-
-
-def _action_label(tokens: List[str]) -> str:
-    if not tokens:
-        return ""
-    name = str(tokens[0] or "").strip().lstrip(".").lower()
-    labels = {
-        "get-metadata": "Details",
-        "metadata": "Details",
-        "download-file": "Download",
-        "add-file": "Add",
-        "search-file": "Search",
-        "file": "Open",
-    }
-    if name in labels:
-        return labels[name]
-    return name.replace("-", " ").replace("_", " ").title()
-
-
-def _plugin_profile(name: str) -> Dict[str, Any]:
-    fallback = {"select": "command", "tags": False, "urls": False, "delete": False}
-    if not name:
-        return fallback
-    cached = _PROFILE_CACHE.get(name)
-    if cached is not None:
-        return cached
-    try:
-        from PluginCore.registry import get_plugin
-        from SYS.config import load_config
-
-        plugin = get_plugin(name, load_config())
-        profile = getattr(plugin, "api_profile", None)
-        data = profile() if callable(profile) else None
-        if isinstance(data, dict):
-            result = {
-                "select": str(data.get("select") or "command"),
-                "tags": bool(data.get("tags")),
-                "urls": bool(data.get("urls") or getattr(plugin, "supports_url_association", False)),
-                "delete": bool(data.get("delete") or getattr(plugin, "delete_hash", None)),
-            }
-            _PROFILE_CACHE[name] = result
-            return result
-    except Exception:
-        return fallback
-    return fallback
-
-
-def _plugin_for_store(store: Any) -> str:
-    text = str(store or "").strip()
-    if not text:
-        return ""
-    if text.lower() == "local":
-        return "local"
-    try:
-        from SYS.config import load_config
-
-        plugin_cfg = load_config().get("plugin")
-        if isinstance(plugin_cfg, dict):
-            for name, block in plugin_cfg.items():
-                if not isinstance(block, dict):
-                    continue
-                for key, value in block.items():
-                    if not isinstance(value, dict):
-                        continue
-                    names = {
-                        str(value.get("NAME") or key).strip().lower(),
-                        str(key).strip().lower(),
-                    }
-                    if text.lower() in names:
-                        return str(name)
-    except Exception:
-        pass
-    return ""
-
-
-def _row_plugin(row: Any, table: Any, fallback_item: Any = None) -> str:
-    payload = getattr(row, "payload", None)
-    if payload is None:
-        payload = fallback_item
-    data = payload.to_dict() if hasattr(payload, "to_dict") else payload
-    if isinstance(data, dict):
-        meta = data.get("full_metadata") if isinstance(data.get("full_metadata"), dict) else {}
-        extra = data.get("extra") if isinstance(data.get("extra"), dict) else {}
-        plugin = str(
-            data.get("plugin")
-            or data.get("prov")
-            or data.get("source")
-            or data.get("table")
-            or meta.get("plugin")
-            or extra.get("plugin")
-            or extra.get("source")
-            or ""
-        ).strip()
-        if plugin:
-            return plugin
-        for store_value in (
-            data.get("store"),
-            data.get("instance"),
-            meta.get("store"),
-            meta.get("instance"),
-            extra.get("store"),
-            extra.get("instance"),
-        ):
-            mapped = _plugin_for_store(store_value)
-            if mapped:
-                return mapped
-    return str(getattr(table, "table", "") or "").split(".", 1)[0]
-
-
-def _row_is_browsable(row: Any, fallback_item: Any = None) -> bool:
-    payload = getattr(row, "payload", None) if row is not None else None
-    if payload is None:
-        payload = fallback_item
-    data = payload.to_dict() if hasattr(payload, "to_dict") else payload
-    if not isinstance(data, dict):
-        return False
-    full = data.get("full_metadata") if isinstance(data.get("full_metadata"), dict) else {}
-    meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
-    extra = data.get("extra") if isinstance(data.get("extra"), dict) else {}
-    for source in (data, full, meta, extra):
-        for key in ("browse", "browsable", "expandable"):
-            if source.get(key):
-                return True
-    return False
-
-
-def _row_action(table: Any, row: Any, index: int, fallback_item: Any = None) -> Dict[str, Any]:
-    explicit_tokens: List[str] = []
-    action = getattr(row, "selection_action", None)
-    if isinstance(action, (list, tuple)) and action:
-        explicit_tokens = [str(part) for part in action if part is not None]
-    if not explicit_tokens:
-        payload = getattr(row, "payload", None)
-        data = payload.to_dict() if hasattr(payload, "to_dict") else payload
-        if isinstance(data, dict):
-            candidate = data.get("_selection_action")
-            if isinstance(candidate, (list, tuple)) and candidate:
-                explicit_tokens = [str(part) for part in candidate if part is not None]
-    auto_tokens: List[str] = []
-    if not explicit_tokens:
-        try:
-            from PluginCore.registry import selection_auto_stage_for_table
-
-            auto = selection_auto_stage_for_table(str(getattr(table, "table", "") or ""))
-            if isinstance(auto, (list, tuple)) and auto:
-                auto_tokens = [str(part) for part in auto if part is not None]
-        except Exception:
-            auto_tokens = []
-    tokens = explicit_tokens or auto_tokens
-    plugin = _row_plugin(row, table, fallback_item)
-    profile = _plugin_profile(plugin)
-    if _row_is_browsable(row, fallback_item):
-        return {
-            "label": "Browse",
-            "command": f"@{index}",
-            "tokens": [],
-            "view": "browse",
-            "tags": False,
-            "plugin": plugin,
-            "pipe": False,
-            "auto_stage": False,
-            "needs_destination": False,
-        }
-    pipe = False
-    auto_stage = False
-    needs_destination = False
-    if profile.get("select") == "item":
-        label = "Details"
-        command = f"@{index}"
-    elif tokens:
-        label = _action_label(tokens) or "Open"
-        command = " ".join(tokens)
-        auto_stage = not explicit_tokens
-        head = str(tokens[0]).replace("_", "-").strip().lower()
-        flags = {str(part).strip().lower() for part in tokens[1:]}
-        needs_destination = head == "download-file" or (
-            head == "file" and ("-download" in flags or "--download" in flags)
-        )
-        if needs_destination:
-            label = "Download…"
-    else:
-        pipe = True
-        label = "Add…"
-        command = f"@{index}"
-    return {
-        "label": label,
-        "command": command,
-        "tokens": tokens,
-        "view": profile.get("select") or "command",
-        "tags": bool(profile.get("tags")),
-        "plugin": plugin,
-        "pipe": pipe,
-        "auto_stage": auto_stage,
-        "needs_destination": needs_destination,
-    }
-
-
-_HYDRUS_SESSION_CACHE: Dict[tuple[str, str], tuple[str, float]] = {}
-
-
-def _raw_url_items(value: Any) -> List[str]:
-    import ast
-
-    raw_items: List[str] = []
-    if isinstance(value, (list, tuple)):
-        raw_items = [str(item).strip() for item in value if str(item or "").strip()]
-    else:
-        text = str(value or "").strip()
-        if text.startswith("[") and text.endswith("]"):
-            try:
-                parsed = ast.literal_eval(text)
-            except Exception:
-                parsed = None
-            if isinstance(parsed, (list, tuple)):
-                raw_items = [str(item).strip() for item in parsed if str(item or "").strip()]
-        elif text:
-            raw_items = [text]
-    return [item for item in raw_items if item.lower().startswith(("http://", "https://"))]
-
-
-def _strip_url_keys(url: str) -> str:
-    from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
-
-    parsed = urlparse(url)
-    query = [
-        (key, val)
-        for key, val in parse_qsl(parsed.query, keep_blank_values=True)
-        if key.lower() not in {"hydrus-client-api-access-key", "access_key", "api_key"}
-    ]
-    return urlunparse(parsed._replace(query=urlencode(query)))
-
-
-def _hydrus_session_url(raw_url: str) -> str:
-    """Swap a Hydrus access key in a URL for a short-lived session key."""
-    import ssl
-    from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
-
-    parsed = urlparse(raw_url)
-    pairs = parse_qsl(parsed.query, keep_blank_values=True)
-    access_key = ""
-    clean_pairs = []
-    for key, value in pairs:
-        if key.lower() in {"hydrus-client-api-access-key", "access_key", "api_key"}:
-            access_key = access_key or str(value or "")
-        else:
-            clean_pairs.append((key, value))
-    clean_url = urlunparse(parsed._replace(query=urlencode(clean_pairs)))
-    if not access_key or parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return clean_url
-    base = f"{parsed.scheme}://{parsed.netloc}"
-    cache_key = (base, access_key)
-    now = time.time()
-    cached = _HYDRUS_SESSION_CACHE.get(cache_key)
-    session_key = ""
-    if cached and cached[1] > now:
-        session_key = cached[0]
-    else:
-        try:
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
-            if parsed.scheme == "https":
-                conn = http.client.HTTPSConnection(
-                    parsed.hostname, port, timeout=2.0, context=ssl._create_unverified_context()
-                )
-            else:
-                conn = http.client.HTTPConnection(parsed.hostname, port, timeout=2.0)
-            try:
-                conn.request("GET", "/session_key", headers={"Hydrus-Client-API-Access-Key": access_key})
-                response = conn.getresponse()
-                raw = response.read()
-                status = response.status
-            finally:
-                conn.close()
-            if status == 200:
-                data = json.loads(raw.decode("utf-8", errors="replace") or "{}")
-                if isinstance(data, dict):
-                    session_key = str(data.get("session_key") or "")
-        except Exception:
-            session_key = ""
-        if session_key:
-            _HYDRUS_SESSION_CACHE[cache_key] = (session_key, now + 1800)
-    if session_key:
-        clean_pairs.append(("Hydrus-Client-API-Session-Key", session_key))
-        return urlunparse(parsed._replace(query=urlencode(clean_pairs)))
-    clean_pairs.append(("Hydrus-Client-API-Access-Key", access_key))
-    return urlunparse(parsed._replace(query=urlencode(clean_pairs)))
-
-
-def _url_list(value: Any) -> List[str]:
-    return [_strip_url_keys(item) for item in _raw_url_items(value)]
 
 
 def stage_upload(body: Dict[str, Any]) -> Dict[str, Any]:
@@ -1077,6 +354,7 @@ def _run_upload_job(
     from SYS.cli_syntax import tokenize_command
 
     job_state = pipeline_state_mod.PipelineState()
+    job_state.background_job = True
     state_token = pipeline_state_mod._CTX_STATE.set(job_state)
     log_stream: Any = None
     previous_log_stream: Any = None
@@ -1329,11 +607,17 @@ def upload_commit(body: Dict[str, Any]) -> Dict[str, Any]:
 def pick_local_path(body: Dict[str, Any]) -> Dict[str, Any]:
     global _LAST_PICK_DIR
     mode = str(body.get("mode") or "file").strip().lower()
-    if mode not in {"file", "folder"}:
-        raise ValueError("Picker mode must be file or folder.")
-    title = str(body.get("title") or ("Select folder" if mode == "folder" else "Select file")).strip()
+    if mode not in {"file", "folder", "save"}:
+        raise ValueError("Picker mode must be file, folder, or save.")
+    title = str(
+        body.get("title")
+        or ("Select folder" if mode == "folder" else "Save file" if mode == "save" else "Select file")
+    ).strip()
+    default_name = str(body.get("default_name") or "").strip()
+    default_ext = str(body.get("default_ext") or "").strip()
     initial_raw = str(body.get("initial") or "").strip()
     initial_dir = ""
+    initial_file = default_name
     if initial_raw:
         try:
             candidate = Path(initial_raw).expanduser()
@@ -1341,6 +625,10 @@ def pick_local_path(body: Dict[str, Any]) -> Dict[str, Any]:
                 candidate = candidate.parent
             if candidate.is_dir():
                 initial_dir = str(candidate)
+            elif candidate.parent.is_dir():
+                initial_dir = str(candidate.parent)
+                if mode == "save":
+                    initial_file = candidate.name or initial_file
         except Exception:
             initial_dir = ""
     if not initial_dir and _LAST_PICK_DIR and Path(_LAST_PICK_DIR).is_dir():
@@ -1363,6 +651,15 @@ def pick_local_path(body: Dict[str, Any]) -> Dict[str, Any]:
                         title=title,
                         initialdir=initial_dir or None,
                         mustexist=True,
+                    )
+                elif mode == "save":
+                    selected = filedialog.asksaveasfilename(
+                        parent=root,
+                        title=title,
+                        initialdir=initial_dir or None,
+                        initialfile=initial_file or None,
+                        defaultextension=default_ext or None,
+                        filetypes=[("All files", "*.*")],
                     )
                 else:
                     selected = filedialog.askopenfilename(
@@ -1389,153 +686,6 @@ def pick_local_path(body: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "cancelled": False, "path": selected_text}
 
 
-def _details_from_metadata(meta: Dict[str, Any], title: str = "Item Details") -> Dict[str, Any]:
-    ordered_labels = ("Plugin", "Instance", "Path", "Hash", "Title", "Url", "Size", "Ext")
-    field_by_label: Dict[str, Dict[str, Any]] = {}
-    links: List[Dict[str, str]] = []
-    local_file_path = ""
-    for label in ordered_labels:
-        value = None
-        for key, candidate in meta.items():
-            if str(key).lower() == label.lower() and candidate not in (None, ""):
-                value = candidate
-                break
-        if value is None:
-            continue
-        if label.lower() == "url":
-            links = [
-                {"href": _hydrus_session_url(raw), "label": _strip_url_keys(raw)}
-                for raw in _raw_url_items(value)
-            ]
-            if links:
-                field_by_label["Url"] = {
-                    "label": "Url",
-                    "value": links[0]["href"],
-                    "href": links[0]["href"],
-                    "links": links,
-                }
-            continue
-        if label.lower() == "path" and str(value).startswith("hydrus://"):
-            continue
-        if isinstance(value, (list, tuple)):
-            value = ", ".join(str(part) for part in value if str(part or "").strip())
-        if label.lower() == "path" and str(value).lower().startswith(("http://", "https://")):
-            raw_path = str(value)
-            field_by_label[label] = {
-                "label": label,
-                "value": _strip_url_keys(raw_path),
-                "href": _hydrus_session_url(raw_path),
-            }
-            continue
-        field_by_label[label] = {"label": label, "value": str(value)}
-        if label.lower() == "path":
-            candidate_path = resolve_view_file(value)
-            if candidate_path is not None:
-                local_file_path = str(candidate_path)
-
-    extras_by_after: Dict[str, List[Dict[str, Any]]] = {}
-    existing_labels = {key.lower() for key in field_by_label}
-    for extra in meta.get("_detail_extras") or []:
-        if isinstance(extra, dict):
-            extra_label = extra.get("label") or extra.get("name")
-            extra_value = extra.get("value")
-            extra_after = extra.get("after") or "Hash"
-        elif isinstance(extra, (list, tuple)) and len(extra) >= 2:
-            extra_label, extra_value = extra[0], extra[1]
-            extra_after = extra[2] if len(extra) > 2 else "Hash"
-        else:
-            continue
-        if extra_label is None or extra_value in (None, ""):
-            continue
-        label_text = str(extra_label).strip()
-        if not label_text or label_text.lower() in existing_labels:
-            continue
-        existing_labels.add(label_text.lower())
-        if isinstance(extra_value, (list, tuple)):
-            extra_value = ", ".join(str(part) for part in extra_value if str(part or "").strip())
-        extras_by_after.setdefault(str(extra_after or "Hash").lower(), []).append(
-            {"label": label_text, "value": str(extra_value)}
-        )
-
-    fields: List[Dict[str, Any]] = []
-    for label in ordered_labels:
-        field = field_by_label.get(label)
-        if field is not None:
-            fields.append(field)
-        for extra in extras_by_after.pop(label.lower(), []):
-            fields.append(extra)
-    for remaining in extras_by_after.values():
-        fields.extend(remaining)
-
-    raw_tags = meta.get("Tags") or meta.get("tags") or meta.get("tag") or []
-    if isinstance(raw_tags, str):
-        tag_items = [raw_tags] if raw_tags.strip() else []
-    elif isinstance(raw_tags, (list, tuple, set)):
-        tag_items = [str(tag) for tag in raw_tags if str(tag or "").strip()]
-    else:
-        tag_items = []
-    tags = [tag for tag in tag_items if not tag.strip().lower().startswith("title:")]
-    namespace_tags: List[str] = []
-    freeform_tags: List[str] = []
-    try:
-        from SYS.result_table import _partition_detail_tags
-
-        namespace_tags, freeform_tags = _partition_detail_tags(tags)
-    except Exception:
-        if isinstance(tags, (list, tuple)):
-            freeform_tags = [str(tag) for tag in tags]
-    grouped: Dict[str, List[str]] = {}
-    for tag in namespace_tags:
-        namespace, _sep, value = str(tag).partition(":")
-        grouped.setdefault(namespace, []).append(value)
-    plugin_name = ""
-    for key, value in meta.items():
-        if str(key).lower() == "plugin" and value:
-            plugin_name = str(value).strip()
-            break
-    profile = _plugin_profile(plugin_name) if plugin_name else {"tags": True, "urls": False}
-    return {
-        "title": title,
-        "fields": fields,
-        "links": links,
-        "tag_groups": [{"namespace": key, "values": values} for key, values in grouped.items()],
-        "tags": freeform_tags,
-        "namespace_tags": [],
-        "freeform_tags": [],
-        "target": {
-            "hash": str(meta.get("Hash") or meta.get("hash") or meta.get("hash_hex") or ""),
-            "instance": str(meta.get("Instance") or meta.get("instance") or meta.get("store") or ""),
-            "plugin": plugin_name,
-        },
-        "capabilities": {
-            "tags": bool(profile.get("tags", True)),
-            "urls": bool(profile.get("urls")),
-            "title": bool(profile.get("tags", True)),
-            "delete_file": bool(local_file_path),
-            "delete_item": bool(profile.get("delete")) and bool(plugin_name) and bool(meta.get("Hash") or meta.get("hash") or meta.get("hash_hex")),
-            "delete_plugin": plugin_name if profile.get("delete") else "",
-            "file_path": local_file_path,
-            "select": "item",
-        },
-    }
-
-
-def _detail_payload(table: Any, items: Optional[List[Any]] = None) -> Dict[str, Any]:
-    meta = getattr(table, "item_metadata", None) if table is not None else None
-    if isinstance(meta, dict) and meta:
-        return _details_from_metadata(meta, str(getattr(table, "detail_title", "") or "Item Details"))
-    for item in items or []:
-        try:
-            from SYS.result_table import extract_item_metadata
-
-            extracted = extract_item_metadata(item)
-        except Exception:
-            extracted = {}
-        if extracted:
-            return _details_from_metadata(extracted, "Item Details")
-    return {}
-
-
 def _table_payload() -> Dict[str, Any]:
     from SYS.pipeline_state import get_last_result_items, get_last_result_table
 
@@ -1553,10 +703,21 @@ def _table_payload() -> Dict[str, Any]:
             "columns": columns,
             "rows": rows,
             "actions": actions,
+            "total": 0,
             "details": {"capabilities": {"tags": False, "select": "command"}},
             "bulk": {"tags": False, "urls": False},
         }
     title = str(getattr(table, "title", "") or "")
+    total: Optional[int] = None
+    try:
+        get_table_metadata = getattr(table, "get_table_metadata", None)
+        meta = get_table_metadata() if callable(get_table_metadata) else {}
+        if isinstance(meta, dict):
+            raw_total = meta.get("total_results")
+            if isinstance(raw_total, (int, float)):
+                total = max(0, int(raw_total))
+    except Exception:
+        total = None
     for index, row in enumerate(getattr(table, "rows", []) or [], 1):
         pairs = row.to_list() if hasattr(row, "to_list") else None
         if pairs is None and isinstance(row, dict):
@@ -1618,6 +779,7 @@ def _table_payload() -> Dict[str, Any]:
         "columns": columns,
         "rows": rows,
         "actions": public,
+        "total": total if total is not None else len(rows),
         "details": details,
         "bulk": {"tags": bulk_tags, "urls": bulk_urls, "delete": bulk_delete},
     }
@@ -1644,66 +806,6 @@ def _plugin_instances(config: Dict[str, Any], name: str) -> List[str]:
         if isinstance(value, dict):
             names.append(str(value.get("NAME") or key))
     return names
-
-
-def _allowed_media_roots() -> List[Path]:
-    roots: List[Path] = []
-    try:
-        from SYS.config import expand_path, get_local_storage_path, load_config, resolve_output_dir
-
-        config = load_config()
-        try:
-            roots.append(Path(resolve_output_dir(config)).resolve())
-        except Exception:
-            pass
-        try:
-            local_root = get_local_storage_path(config)
-            if local_root:
-                roots.append(Path(local_root).resolve())
-        except Exception:
-            pass
-        plugin_section = config.get("plugin") if isinstance(config, dict) else {}
-        local_block = plugin_section.get("local") if isinstance(plugin_section, dict) else {}
-        if isinstance(local_block, dict):
-            for key, value in local_block.items():
-                if isinstance(value, dict):
-                    raw_path = value.get("path") or value.get("PATH")
-                    if raw_path:
-                        try:
-                            roots.append(Path(expand_path(str(raw_path))).resolve())
-                        except Exception:
-                            pass
-                elif str(key).lower() in {"path", "dir"} and isinstance(value, str):
-                    try:
-                        roots.append(Path(expand_path(value)).resolve())
-                    except Exception:
-                        pass
-    except Exception:
-        pass
-    unique: List[Path] = []
-    for root in roots:
-        if root not in unique:
-            unique.append(root)
-    return unique
-
-
-def resolve_view_file(raw_path: Any) -> Optional[Path]:
-    text = str(raw_path or "").strip().strip('"')
-    if not text:
-        return None
-    try:
-        target = Path(text).expanduser().resolve()
-    except Exception:
-        return None
-    if not target.is_file():
-        return None
-    for root in _allowed_media_roots():
-        try:
-            if target == root or root in target.parents:
-                return target
-        except Exception:
-            continue
-    return None
 
 
 def _plugin_query_fields(name: str, config: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -1757,725 +859,6 @@ def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     return {"ok": True, "actions": list(_ACTIONS), "plugins": plugins, "commands": commands}
 
 
-_SENSITIVE_CONFIG_KEYS = {
-    "api",
-    "api_key",
-    "password",
-    "token",
-    "access_token",
-    "secret_key",
-}
-
-
-def _config_case_get(mapping: Any, key: str, default: Any = None) -> Any:
-    if not isinstance(mapping, dict):
-        return default
-    wanted = str(key or "").strip().lower()
-    for existing, value in mapping.items():
-        if str(existing or "").strip().lower() == wanted:
-            return value
-    return default
-
-
-def _config_case_set(mapping: Dict[str, Any], key: str, value: Any) -> None:
-    wanted = str(key or "").strip().lower()
-    for existing in list(mapping.keys()):
-        if str(existing or "").strip().lower() == wanted:
-            mapping[existing] = value
-            return
-    mapping[key] = value
-
-
-def _schema_field_is_secret(field: Dict[str, Any]) -> bool:
-    key = str(field.get("key") or "").strip().lower()
-    kind = str(field.get("type") or "").strip().lower()
-    return bool(field.get("secret")) or kind == "secret" or key in _SENSITIVE_CONFIG_KEYS
-
-
-def _plugin_config_names(info: Any) -> List[str]:
-    cls = info.plugin_class
-    names = [str(info.canonical_name or "").strip()]
-    names.append(str(getattr(cls, "PLUGIN_NAME", "") or "").strip())
-    names.extend(str(alias or "").strip() for alias in (getattr(cls, "PLUGIN_ALIASES", ()) or ()))
-    names.extend(str(alias or "").strip() for alias in (getattr(info, "alias_names", ()) or ()))
-    seen = set()
-    result = []
-    for name in names:
-        low = name.lower()
-        if not name or low in seen:
-            continue
-        seen.add(low)
-        result.append(name)
-    return result
-
-
-def _plugin_config_block(plugin_section: Dict[str, Any], names: List[str]) -> Tuple[Optional[str], Dict[str, Any]]:
-    folded = {str(key).lower(): key for key in plugin_section.keys()}
-    for name in names:
-        key = folded.get(name.lower())
-        if key is not None and isinstance(plugin_section.get(key), dict):
-            return key, dict(plugin_section[key])
-    for name in names:
-        key = folded.get(name.lower())
-        if key is not None:
-            return key, {}
-    return None, {}
-
-
-def _json_schema(schema: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    fields: List[Dict[str, Any]] = []
-    for field in schema or []:
-        if not isinstance(field, dict):
-            continue
-        cleaned: Dict[str, Any] = {}
-        for key in (
-            "key", "label", "type", "default", "required", "secret",
-            "choices", "placeholder", "help", "group",
-        ):
-            if key not in field or field.get(key) is None:
-                continue
-            value = field[key]
-            if key == "choices":
-                if isinstance(value, (list, tuple)):
-                    cleaned[key] = [
-                        str(item) for item in value
-                        if isinstance(item, (str, int, float, bool))
-                    ]
-                elif isinstance(value, (str, int, float, bool)):
-                    cleaned[key] = [str(value)]
-                continue
-            if key == "default" and not isinstance(value, (str, int, float, bool, list, dict)):
-                continue
-            if isinstance(value, (str, int, float, bool)):
-                cleaned[key] = value
-            elif key == "default" and isinstance(value, list):
-                cleaned[key] = [str(item) for item in value]
-        fields.append(cleaned)
-    return fields
-
-
-def _plugin_config_entry(info: Any, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    from SYS.plugin_config import get_plugin_schema
-    from SYS.config import normalize_multi_instance_plugin_block
-
-    name = str(info.canonical_name or "").strip()
-    schema = _json_schema(get_plugin_schema(name))
-    if not name or not schema:
-        return None
-    multi = bool(getattr(info, "is_multi_instance", False))
-    plugin_section = config.get("plugin") if isinstance(config, dict) else {}
-    if not isinstance(plugin_section, dict):
-        plugin_section = {}
-    block_key, raw_block = _plugin_config_block(plugin_section, _plugin_config_names(info))
-    label = name
-    helper = ""
-    description = str(getattr(info.plugin_class, "PLUGIN_DESCRIPTION", "") or "")
-    try:
-        plugin_obj = info.plugin_class(config)
-        label = str(getattr(plugin_obj, "label", label) or label)
-        helper_fn = getattr(plugin_obj, "config_helper_text", None)
-        if callable(helper_fn):
-            helper = str(helper_fn() or "")
-    except Exception:
-        pass
-
-    def values_from(source: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, bool]]:
-        values: Dict[str, Any] = {}
-        secret_set: Dict[str, bool] = {}
-        for field in schema:
-            key = str(field.get("key") or "")
-            raw = _config_case_get(source, key, None)
-            if raw is None:
-                raw = field.get("default", "")
-            if _schema_field_is_secret(field):
-                secret_set[key] = bool(raw not in (None, ""))
-                values[key] = ""
-            else:
-                values[key] = raw if raw is not None else ""
-        return values, secret_set
-
-    if multi:
-        schema_keys = {str(field.get("key") or "").strip().lower() for field in schema}
-        try:
-            normalized = normalize_multi_instance_plugin_block(name, raw_block, schema_keys=schema_keys)
-        except Exception:
-            normalized = {}
-        instances = []
-        for instance_name in sorted(normalized, key=lambda value: str(value).lower()):
-            source = normalized.get(instance_name)
-            if not isinstance(source, dict):
-                continue
-            values, secret_set = values_from(source)
-            instances.append({
-                "name": str(instance_name),
-                "values": values,
-                "secret_set": secret_set,
-            })
-        return {
-            "name": name,
-            "label": label,
-            "description": description,
-            "helper": helper,
-            "multi_instance": True,
-            "schema": schema,
-            "instances": instances,
-            "config_key": str(block_key or ""),
-        }
-    values, secret_set = values_from(raw_block)
-    return {
-        "name": name,
-        "label": label,
-        "description": description,
-        "helper": helper,
-        "multi_instance": False,
-        "schema": schema,
-        "values": values,
-        "secret_set": secret_set,
-        "config_key": str(block_key or ""),
-    }
-
-
-def _api_config_entry(config: Dict[str, Any]) -> Dict[str, Any]:
-    schema = _json_schema(list(API_CONFIG_SCHEMA))
-    plugin_section = config.get("plugin") if isinstance(config, dict) else {}
-    if not isinstance(plugin_section, dict):
-        plugin_section = {}
-    block_key = None
-    raw_block: Dict[str, Any] = {}
-    for key, value in plugin_section.items():
-        if str(key).lower() == "api" and isinstance(value, dict):
-            block_key = key
-            raw_block = dict(value)
-            break
-    values: Dict[str, Any] = {}
-    secret_set: Dict[str, bool] = {}
-    for field in schema:
-        key = str(field.get("key") or "")
-        raw = _config_case_get(raw_block, key, None)
-        if raw is None:
-            raw = field.get("default", "")
-        if _schema_field_is_secret(field):
-            secret_set[key] = bool(raw not in (None, ""))
-            values[key] = ""
-        else:
-            values[key] = raw if raw is not None else ""
-    return {
-        "name": "api",
-        "label": "Medeia API",
-        "description": "HTTP API service for Medeia-Macina.",
-        "helper": "Changes apply live where possible; host/port changes need an API restart.",
-        "multi_instance": False,
-        "schema": schema,
-        "values": values,
-        "secret_set": secret_set,
-        "config_key": str(block_key or ""),
-    }
-
-
-def _save_api_config(body: Dict[str, Any]) -> Dict[str, Any]:
-    from SYS.config import load_config, save_config
-
-    action = str(body.get("action") or "save").strip().lower()
-    if action != "save":
-        raise ValueError("The API plugin does not use instances.")
-    schema_by_key = {str(field.get("key") or "").strip().lower(): field for field in API_CONFIG_SCHEMA}
-    values = body.get("values") if isinstance(body.get("values"), dict) else {}
-    config = load_config()
-    plugin_section = config.get("plugin")
-    if not isinstance(plugin_section, dict):
-        plugin_section = {}
-        config["plugin"] = plugin_section
-    block_key = None
-    for key in plugin_section.keys():
-        if str(key).lower() == "api":
-            block_key = key
-            break
-    block = plugin_section.get(block_key) if block_key is not None else {}
-    if not isinstance(block, dict):
-        block = {}
-    for raw_key, raw_value in values.items():
-        field = schema_by_key.get(str(raw_key or "").strip().lower())
-        if not field:
-            continue
-        key = str(field.get("key") or "")
-        if _schema_field_is_secret(field):
-            if raw_value is not None and str(raw_value) != "":
-                _config_case_set(block, key, str(raw_value))
-            continue
-        kind = str(field.get("type") or "text").strip().lower()
-        if kind == "bool":
-            value: Any = raw_value if isinstance(raw_value, bool) else str(raw_value or "").strip().lower() in {"1", "true", "yes", "on"}
-        elif kind == "int":
-            try:
-                value = int(raw_value)
-            except (TypeError, ValueError) as exc:
-                raise ValueError(f"{field.get('label') or key} must be a whole number.") from exc
-        else:
-            value = "" if raw_value is None else str(raw_value)
-        _config_case_set(block, key, value)
-    plugin_section[block_key or "api"] = block
-    save_config(config)
-    _refresh_handler_settings()
-    return {"ok": True, "plugin": _api_config_entry(load_config())}
-
-
-def plugin_source_info() -> Dict[str, Any]:
-    from SYS.config import load_config
-    from PluginCore.source import plugin_source_branch, plugin_source_url
-
-    config = load_config()
-    return {
-        "ok": True,
-        "source": plugin_source_url(config),
-        "branch": plugin_source_branch(config),
-    }
-
-
-def _apply_plugin_source_fields(config: Dict[str, Any], body: Dict[str, Any]) -> bool:
-    from SYS.config import save_config
-
-    changed = False
-    if "source" in body:
-        config["plugin_source"] = str(body.get("source") or "").strip()
-        changed = True
-    if "branch" in body:
-        branch = str(body.get("branch") or "").strip()
-        config["plugin_source_branch"] = branch or "main"
-        changed = True
-    if changed:
-        save_config(config)
-    return changed
-
-
-def save_plugin_source(body: Dict[str, Any]) -> Dict[str, Any]:
-    from SYS.config import load_config
-
-    config = load_config()
-    _apply_plugin_source_fields(config, body)
-    return plugin_source_info()
-
-
-def available_plugin_catalog(body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    from SYS.config import load_config
-    from PluginCore.source import available_plugins
-
-    body = body if isinstance(body, dict) else {}
-    config = load_config()
-    _apply_plugin_source_fields(config, body)
-    config = load_config()
-    rows = available_plugins(config)
-    result = plugin_source_info()
-    result["plugins"] = rows
-    return result
-
-
-def _plugin_install_update(**updates: Any) -> None:
-    with _PLUGIN_INSTALL_LOCK:
-        _PLUGIN_INSTALL_STATE.update(updates)
-
-
-def plugin_install_status() -> Dict[str, Any]:
-    import copy
-
-    with _PLUGIN_INSTALL_LOCK:
-        snapshot = copy.deepcopy(_PLUGIN_INSTALL_STATE)
-    snapshot["ok"] = True
-    return snapshot
-
-
-def _plugin_install_worker(names: List[str], force: bool) -> None:
-    import copy
-
-    from SYS.config import load_config
-    from PluginCore.source import available_plugins, install_from_catalog, sync_plugin_source
-
-    results: List[Dict[str, Any]] = []
-    all_ok = True
-    try:
-        config = load_config()
-        root = sync_plugin_source(config)
-        _plugin_install_update(phase="Plugin repository synced.")
-        for index, name in enumerate(names):
-            _plugin_install_update(current=name, phase=f"Installing {name}...", completed=index)
-
-            def progress(message: str, _name: str = name) -> None:
-                _plugin_install_update(current=_name, phase=str(message or f"Installing {_name}..."))
-
-            try:
-                rows = install_from_catalog(
-                    [name],
-                    config,
-                    source_root=root,
-                    force=force,
-                    progress=progress,
-                )
-            except Exception as exc:
-                rows = [
-                    {
-                        "name": name,
-                        "ok": False,
-                        "status": "fail",
-                        "from": "",
-                        "to": "",
-                        "source": "",
-                        "detail": str(exc),
-                    }
-                ]
-            if not rows or not all(bool(row.get("ok")) for row in rows):
-                all_ok = False
-            results.extend(rows)
-            try:
-                from PluginCore.registry import refresh_discovered_plugins
-
-                refresh_discovered_plugins()
-            except Exception:
-                pass
-            _plugin_install_update(
-                results=copy.deepcopy(results),
-                completed=index + 1,
-                phase=f"Finished {name}.",
-            )
-        try:
-            available = available_plugins(config)
-        except Exception:
-            available = []
-        try:
-            plugins = plugin_config_catalog().get("plugins", [])
-        except Exception:
-            plugins = []
-        _plugin_install_update(
-            running=False,
-            total=len(names),
-            completed=len(names),
-            current="",
-            phase="Complete." if all_ok else "Finished with errors.",
-            results=copy.deepcopy(results),
-            available=copy.deepcopy(available),
-            plugins=copy.deepcopy(plugins),
-            install_ok=bool(all_ok),
-            error="",
-            finished=time.time(),
-        )
-    except Exception as exc:
-        _plugin_install_update(
-            running=False,
-            current="",
-            phase="Failed.",
-            error=str(exc),
-            results=copy.deepcopy(results),
-            install_ok=False,
-            finished=time.time(),
-        )
-
-
-def start_plugin_install(body: Dict[str, Any]) -> Dict[str, Any]:
-    from SYS.config import load_config
-
-    body = body if isinstance(body, dict) else {}
-    raw_names = body.get("names")
-    if isinstance(raw_names, str):
-        raw_names = [raw_names]
-    names: List[str] = []
-    seen: set[str] = set()
-    for item in raw_names if isinstance(raw_names, (list, tuple)) else []:
-        name = str(item or "").strip()
-        key = name.lower()
-        if name and key not in seen:
-            seen.add(key)
-            names.append(name)
-    if not names:
-        raise ValueError("Choose at least one plugin to install.")
-    if len(names) > 100:
-        raise ValueError("Too many plugins requested at once.")
-    config = load_config()
-    _apply_plugin_source_fields(config, body)
-    with _PLUGIN_INSTALL_LOCK:
-        if _PLUGIN_INSTALL_STATE.get("running"):
-            raise ValueError("Another plugin installation is already running.")
-        _PLUGIN_INSTALL_STATE.clear()
-        _PLUGIN_INSTALL_STATE.update({
-            "running": True,
-            "total": len(names),
-            "completed": 0,
-            "current": names[0],
-            "phase": f"Starting installation for {names[0]}...",
-            "results": [],
-            "available": [],
-            "plugins": [],
-            "error": "",
-            "install_ok": True,
-            "started": time.time(),
-            "finished": 0.0,
-        })
-        thread = threading.Thread(
-            target=_plugin_install_worker,
-            args=(list(names), bool(body.get("force"))),
-            name="medeia-plugin-install",
-            daemon=True,
-        )
-        thread.start()
-    snapshot = plugin_install_status()
-    snapshot["started_request"] = True
-    return snapshot
-
-
-def _test_api_plugin_config(values: Dict[str, Any]) -> Dict[str, Any]:
-    from SYS.config import load_config
-
-    config = load_config()
-    entry = _api_config_entry(config)
-    merged = dict(entry.get("values") or {})
-    for raw_key, raw_value in values.items():
-        key = str(raw_key or "").strip().lower()
-        for existing in list(merged.keys()):
-            if str(existing).strip().lower() == key:
-                merged[existing] = raw_value
-                break
-        else:
-            merged[key] = raw_value
-    host = str(merged.get("host") or "").strip()
-    port_raw = merged.get("port")
-    try:
-        port = int(port_raw)
-    except (TypeError, ValueError):
-        port = 0
-    enabled = bool(merged.get("enabled"))
-    errors = []
-    if not host:
-        errors.append("Host is required.")
-    if port < 1 or port > 65535:
-        errors.append("Port must be between 1 and 65535.")
-    if not enabled:
-        errors.append("API plugin is not enabled.")
-    if errors:
-        return {"ok": False, "plugin": "api", "status": "error", "detail": " ".join(errors)}
-    return {
-        "ok": True,
-        "plugin": "api",
-        "status": "ok",
-        "detail": f"API settings look valid (http://{host}:{port}/status).",
-    }
-
-
-def test_plugin_config(body: Dict[str, Any]) -> Dict[str, Any]:
-    from SYS.config import load_config
-    from PluginCore.registry import REGISTRY
-
-    body = body if isinstance(body, dict) else {}
-    plugin_name = str(body.get("plugin") or "").strip()
-    if not plugin_name:
-        raise ValueError("Plugin name is required.")
-    instance = str(body.get("instance") or "").strip() or None
-    values = body.get("values") if isinstance(body.get("values"), dict) else {}
-    if plugin_name.lower() == "api":
-        return _test_api_plugin_config(values)
-    info = REGISTRY.get(plugin_name)
-    if info is None:
-        raise ValueError(f"Unknown plugin: {plugin_name}")
-    try:
-        plugin_obj = info.plugin_class(load_config())
-        tester = getattr(plugin_obj, "test_connection", None)
-        if callable(tester):
-            try:
-                result = tester(instance=instance, values=values)
-            except TypeError:
-                result = tester()
-        else:
-            result = plugin_obj.test_connection(instance=instance, values=values)
-    except Exception as exc:
-        result = {"ok": False, "detail": str(exc)}
-    if isinstance(result, bool):
-        result = {"ok": result}
-    if not isinstance(result, dict):
-        result = {"ok": False, "detail": str(result or "Connection test failed.")}
-    normalized = dict(result)
-    normalized["ok"] = bool(normalized.get("ok"))
-    normalized.setdefault("plugin", str(info.canonical_name or plugin_name))
-    normalized.setdefault("status", "ok" if normalized["ok"] else "error")
-    normalized.setdefault("detail", "Connection successful." if normalized["ok"] else "Connection failed.")
-    if instance:
-        normalized.setdefault("instance", instance)
-    return normalized
-
-
-def plugin_config_catalog() -> Dict[str, Any]:
-    from SYS.config import load_config
-    from PluginCore.registry import REGISTRY
-
-    config = load_config()
-    entries = []
-    for info in REGISTRY.iter_plugins():
-        try:
-            entry = _plugin_config_entry(info, config)
-        except Exception:
-            entry = None
-        if entry:
-            entries.append(entry)
-    entries.append(_api_config_entry(config))
-    entries.sort(key=lambda item: str(item.get("name") or "").lower())
-    return {"ok": True, "plugins": entries}
-
-
-def save_plugin_config(body: Dict[str, Any]) -> Dict[str, Any]:
-    from SYS.config import (
-        load_config,
-        normalize_multi_instance_plugin_block,
-        save_config,
-    )
-    from SYS.plugin_config import get_plugin_schema
-    from PluginCore.registry import REGISTRY
-
-    action = str(body.get("action") or "save").strip().lower()
-    if action not in {"save", "delete_instance"}:
-        raise ValueError("Unknown plugin config action.")
-    plugin_name = str(body.get("plugin") or "").strip()
-    if not plugin_name:
-        raise ValueError("Plugin name is required.")
-    if plugin_name.lower() == "api":
-        return _save_api_config(body)
-    info = REGISTRY.get(plugin_name)
-    if info is None:
-        raise ValueError(f"Unknown plugin: {plugin_name}")
-    schema = _json_schema(get_plugin_schema(info.canonical_name))
-    if not schema:
-        raise ValueError(f"Plugin '{info.canonical_name}' has no configurable settings.")
-    schema_by_key = {str(field.get("key") or "").strip().lower(): field for field in schema}
-    schema_keys = set(schema_by_key)
-    multi = bool(getattr(info, "is_multi_instance", False))
-    instance_name = str(body.get("instance") or "").strip()
-
-    config = load_config()
-    plugin_section = config.get("plugin")
-    if not isinstance(plugin_section, dict):
-        plugin_section = {}
-        config["plugin"] = plugin_section
-    block_key, raw_block = _plugin_config_block(plugin_section, _plugin_config_names(info))
-    block_key = block_key or str(info.canonical_name).lower()
-    if not isinstance(raw_block, dict):
-        raw_block = {}
-
-    if action == "delete_instance":
-        if not multi:
-            raise ValueError("This plugin does not use instances.")
-        if not instance_name:
-            raise ValueError("Instance name is required.")
-        normalized = normalize_multi_instance_plugin_block(
-            info.canonical_name, raw_block, schema_keys=schema_keys
-        )
-        existing_key = next(
-            (key for key in normalized if str(key).lower() == instance_name.lower()),
-            None,
-        )
-        if existing_key is None:
-            raise ValueError(f"Instance '{instance_name}' was not found.")
-        normalized.pop(existing_key, None)
-        if normalized:
-            plugin_section[block_key] = normalized
-        else:
-            plugin_section.pop(block_key, None)
-        save_config(config)
-        try:
-            if str(info.canonical_name or "").lower() == "api":
-                _refresh_handler_settings()
-        except Exception:
-            pass
-        return {"ok": True, "plugin": _plugin_config_entry(info, load_config())}
-
-    values = body.get("values") if isinstance(body.get("values"), dict) else {}
-
-    def apply_values(target: Dict[str, Any]) -> None:
-        for raw_key, raw_value in values.items():
-            field = schema_by_key.get(str(raw_key or "").strip().lower())
-            if not field:
-                continue
-            key = str(field.get("key") or "")
-            if _schema_field_is_secret(field):
-                if raw_value is None or str(raw_value) == "":
-                    continue
-                _config_case_set(target, key, str(raw_value))
-                continue
-            kind = str(field.get("type") or "text").strip().lower()
-            if kind == "boolean":
-                if isinstance(raw_value, bool):
-                    value: Any = raw_value
-                else:
-                    value = str(raw_value or "").strip().lower() in {"1", "true", "yes", "on"}
-            elif kind in {"integer", "int"}:
-                if raw_value in (None, ""):
-                    value = field.get("default", "") or ""
-                else:
-                    try:
-                        value = int(raw_value)
-                    except (TypeError, ValueError) as exc:
-                        raise ValueError(f"{field.get('label') or key} must be a whole number.") from exc
-            elif kind == "float":
-                if raw_value in (None, ""):
-                    value = ""
-                else:
-                    try:
-                        value = float(raw_value)
-                    except (TypeError, ValueError) as exc:
-                        raise ValueError(f"{field.get('label') or key} must be a number.") from exc
-            else:
-                value = "" if raw_value is None else str(raw_value)
-            if field.get("required") and (value is None or str(value).strip() == ""):
-                raise ValueError(f"{field.get('label') or key} is required.")
-            _config_case_set(target, key, value)
-
-    if multi:
-        if not instance_name:
-            raise ValueError("Instance name is required.")
-        normalized = normalize_multi_instance_plugin_block(
-            info.canonical_name, raw_block, schema_keys=schema_keys
-        )
-        existing_key = next(
-            (key for key in normalized if str(key).lower() == instance_name.lower()),
-            None,
-        )
-        target_name = existing_key or instance_name
-        target = dict(normalized.get(target_name) or {})
-        apply_values(target)
-        if _config_case_get(target, "NAME") in (None, ""):
-            _config_case_set(target, "NAME", target_name)
-        normalized[target_name] = target
-        plugin_section[block_key] = normalized
-    else:
-        target = dict(raw_block)
-        apply_values(target)
-        plugin_section[block_key] = target
-
-    save_config(config)
-    try:
-        if str(info.canonical_name or "").lower() == "api":
-            _refresh_handler_settings()
-    except Exception:
-        pass
-    return {"ok": True, "plugin": _plugin_config_entry(info, load_config())}
-
-
-def update_api_token(body: Dict[str, Any]) -> Dict[str, Any]:
-    from SYS.config import load_config, save_config
-
-    raw_token = str(body.get("token") or "").strip()
-    if "\n" in raw_token or "\r" in raw_token:
-        raise ValueError("Token must be a single line.")
-    if len(raw_token) > 512:
-        raise ValueError("Token is too long.")
-    config = load_config()
-    plugin_section = config.get("plugin")
-    if not isinstance(plugin_section, dict):
-        plugin_section = {}
-        config["plugin"] = plugin_section
-    api_block = plugin_section.get("api")
-    if not isinstance(api_block, dict):
-        api_block = {}
-    _config_case_set(api_block, "token", raw_token)
-    plugin_section["api"] = api_block
-    save_config(config)
-    _refresh_handler_settings()
-    return {"ok": True, "token": raw_token, "auth": bool(raw_token)}
-
-
 def build_command(body: Dict[str, Any]) -> str:
     action = str(body.get("action") or "").strip().lower()
     plugin = str(body.get("plugin") or "").strip()
@@ -2502,6 +885,24 @@ def build_command(body: Dict[str, Any]) -> str:
     if instance:
         command += " -instance " + _quote(instance)
     return command
+
+
+def run_search_command(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.cli_syntax import tokenize_command
+
+    command = str(body.get("command") or "").strip()
+    if not command:
+        raise ValueError("Search command is required.")
+    tokens = tokenize_command(command)
+    if not tokens:
+        raise ValueError("Search command is required.")
+    lowered = [str(token).strip().lower() for token in tokens]
+    is_search = "search-file" in lowered or (
+        "-search" in lowered and lowered[0].lstrip(".") in {"file"}
+    )
+    if not is_search or any(str(token) == "|" for token in tokens):
+        raise ValueError("Only search commands can be run from the search endpoint.")
+    return _execute_tokens_payload(tokens, command)
 
 
 def _preview_pipe_labels(tokens: List[str]) -> List[str]:
@@ -2846,6 +1247,7 @@ def _run_job(
     from SYS import pipeline_state as pipeline_state_mod
 
     job_state = pipeline_state_mod.PipelineState()
+    job_state.background_job = True
     state_token = pipeline_state_mod._CTX_STATE.set(job_state)
     try:
         with _JOBS_LOCK:
@@ -3839,6 +2241,71 @@ def _bulk_edit_urls(
     }
 
 
+def _prune_payload_identity(payload: Any) -> Optional[tuple[str, str]]:
+    data = payload.to_dict() if hasattr(payload, "to_dict") else payload
+    if not isinstance(data, dict):
+        return None
+    full = data.get("full_metadata") if isinstance(data.get("full_metadata"), dict) else {}
+    meta = dict(full)
+    meta.update({key: value for key, value in data.items() if value not in (None, "", [])})
+    file_hash = str(meta.get("hash") or meta.get("hash_hex") or "").strip().lower()
+    instance = str(meta.get("store") or meta.get("instance") or meta.get("Instance") or "").strip().lower()
+    if not file_hash:
+        return None
+    return file_hash, instance
+
+
+def _prune_shared_result_rows(removed: set[tuple[str, str]]) -> Optional[Dict[str, Any]]:
+    if not removed:
+        return None
+    normalized = {(str(h).strip().lower(), str(i).strip().lower()) for h, i in removed if str(h or "").strip()}
+    if not normalized:
+        return None
+    try:
+        with _JOB_RUN_LOCK:
+            with _pipeline_context():
+                from SYS import pipeline_state as psm
+
+                state = psm._get_pipeline_state()
+                table = state.last_result_table or state.display_table
+                if table is None or not hasattr(table, "rows"):
+                    return None
+                rows_list = list(getattr(table, "rows", []) or [])
+                items = list(state.last_result_items or [])
+                display_items = list(state.display_items or [])
+                candidate_items = items if len(items) >= len(rows_list) else display_items
+                new_rows: List[Any] = []
+                new_items: List[Any] = []
+                changed = False
+                for idx, row in enumerate(rows_list):
+                    payload = getattr(row, "payload", None)
+                    if payload is None and idx < len(candidate_items):
+                        payload = candidate_items[idx]
+                    identity = _prune_payload_identity(payload)
+                    if identity is not None and identity in normalized:
+                        changed = True
+                        continue
+                    new_rows.append(row)
+                    if idx < len(candidate_items):
+                        new_items.append(candidate_items[idx])
+                if not changed:
+                    if state.display_items or state.display_table is not None or state.display_subject is not None:
+                        state.display_items = []
+                        state.display_table = None
+                        state.display_subject = None
+                    return None
+                table.rows = new_rows
+                state.last_result_table = table
+                state.last_result_items = new_items
+                state.display_items = []
+                state.display_table = None
+                state.display_subject = None
+                state.last_selection = []
+                return _table_payload()
+    except Exception:
+        return None
+
+
 def delete_items(body: Dict[str, Any]) -> Dict[str, Any]:
     raw_indices = body.get("indices") if isinstance(body, dict) else None
     if not isinstance(raw_indices, list) or not raw_indices:
@@ -3854,6 +2321,7 @@ def delete_items(body: Dict[str, Any]) -> Dict[str, Any]:
     updated = 0
     skipped: List[str] = []
     failures: List[str] = []
+    deleted_identities: set[tuple[str, str]] = set()
     try:
         from SYS.logger import log as _log
 
@@ -3881,6 +2349,7 @@ def delete_items(body: Dict[str, Any]) -> Dict[str, Any]:
             ok = bool(deleter(file_hash, store_name=instance or None, reason="Deleted from Medeia GUI (bulk)"))
             if ok:
                 updated += 1
+                deleted_identities.add((file_hash, instance))
             else:
                 failures.append(f"{instance}:{file_hash[:8]}")
         except Exception as exc:
@@ -3890,7 +2359,8 @@ def delete_items(body: Dict[str, Any]) -> Dict[str, Any]:
         message += f" Skipped unsupported: {len(skipped)}."
     if failures:
         message += f" Failed: {len(failures)} ({', '.join(failures[:5])})."
-    return {
+    table_payload = _prune_shared_result_rows(deleted_identities)
+    result: Dict[str, Any] = {
         "ok": bool(updated > 0 and not failures),
         "updated": updated,
         "failed": failures,
@@ -3901,6 +2371,130 @@ def delete_items(body: Dict[str, Any]) -> Dict[str, Any]:
         "rows": [],
         "actions": [],
         "error": "" if not failures else message,
+    }
+    if table_payload is not None:
+        result.update(table_payload)
+        result["message"] = message
+        result["ok"] = bool(updated > 0 and not failures)
+    return result
+
+
+def stage_urls(body: Dict[str, Any]) -> Dict[str, Any]:
+    from SYS.url_normalize import normalize_urls
+
+    raw_urls = body.get("urls") if isinstance(body, dict) else None
+    if isinstance(raw_urls, str):
+        raw_input: Any = raw_urls
+    elif isinstance(raw_urls, (list, tuple)):
+        raw_input = [str(item) for item in raw_urls]
+    else:
+        raw_input = []
+    urls = normalize_urls(raw_input)
+    if not urls:
+        raise ValueError("Enter at least one URL to stage.")
+    duplicate_check = _probe_duplicate_check(urls)
+    matches_by_url: Dict[str, List[Dict[str, Any]]] = {}
+    for match in duplicate_check.get("matches") or []:
+        if not isinstance(match, dict):
+            continue
+        original_url = str(match.get("url") or "").strip()
+        if original_url:
+            matches_by_url.setdefault(original_url, []).append(match)
+
+    from urllib.parse import urlparse
+    from PluginCore.registry import match_plugin_name_for_url
+
+    def _check_direct_url_availability(target_url: str) -> Dict[str, Any]:
+        try:
+            from API.httpx_shared import get_shared_httpx_client
+
+            client = get_shared_httpx_client(timeout=8.0, verify_ssl=False)
+            status_code = 0
+            try:
+                response = client.head(target_url, follow_redirects=True)
+                status_code = int(getattr(response, "status_code", 0) or 0)
+            except Exception:
+                status_code = 0
+            if status_code in {0, 403, 405, 501}:
+                with client.stream(
+                    "GET",
+                    target_url,
+                    headers={"Range": "bytes=0-0"},
+                    follow_redirects=True,
+                ) as response:
+                    status_code = int(getattr(response, "status_code", 0) or 0)
+            if status_code >= 400:
+                return {
+                    "available": False,
+                    "status_code": status_code,
+                    "check_error": f"HTTP {status_code}",
+                }
+            return {"available": True, "status_code": status_code, "check_error": ""}
+        except Exception as exc:
+            return {"available": False, "status_code": 0, "check_error": str(exc)[:200]}
+
+    playwright_available = _probe_playwright_available()
+    entries: List[Dict[str, Any]] = []
+    direct_entries: List[Dict[str, Any]] = []
+    for index, url in enumerate(urls, 1):
+        direct = _probe_direct_file_info(url)
+        matched_plugin = ""
+        try:
+            matched_plugin = str(match_plugin_name_for_url(url) or "").strip()
+        except Exception:
+            matched_plugin = ""
+        if direct is not None:
+            host = (urlparse(url).hostname or "").lower()
+            tool = "archiveorg" if host.endswith("archive.org") else "direct"
+            kind = "direct_file"
+            label = str(direct.get("label") or "")
+            ext = str(direct.get("ext") or "")
+            format_name = str(direct.get("format") or "")
+        else:
+            tool = matched_plugin or ("playwright" if playwright_available else "")
+            kind = "url"
+            label = ""
+            ext = ""
+            format_name = ""
+        matches = matches_by_url.get(url, [])
+        entry = {
+            "index": index,
+            "url": url,
+            "kind": kind,
+            "tool": tool,
+            "label": label,
+            "ext": ext,
+            "format": format_name,
+            "duplicate": bool(matches),
+            "duplicate_checked": bool(duplicate_check.get("checked")),
+            "matches": matches,
+            "available": None,
+            "status_code": None,
+            "check_error": "",
+        }
+        entries.append(entry)
+        if direct is not None:
+            direct_entries.append(entry)
+
+    if direct_entries:
+        from concurrent import futures as _futures
+
+        with _futures.ThreadPoolExecutor(max_workers=min(8, len(direct_entries))) as executor:
+            availability_list = list(executor.map(
+                lambda entry: _check_direct_url_availability(str(entry["url"])),
+                direct_entries,
+            ))
+        for entry, availability in zip(direct_entries, availability_list):
+            entry.update(availability)
+    duplicate_count = sum(1 for entry in entries if entry.get("duplicate"))
+    return {
+        "ok": True,
+        "urls": entries,
+        "count": len(entries),
+        "duplicate_count": duplicate_count,
+        "duplicate_checked": bool(duplicate_check.get("checked")),
+        "duplicate_summary": str(duplicate_check.get("summary") or ""),
+        "duplicate_error": str(duplicate_check.get("error") or ""),
     }
 
 
@@ -4075,12 +2669,7 @@ def select_row(index: int) -> Dict[str, Any]:
                     pass
                 return _show_item(item, index)
             if view == "browse":
-                return _start_job(
-                    f"browse @{index}",
-                    [f"@{index}"],
-                    seed_items=items,
-                    seed_table=table,
-                )
+                return _execute_tokens_payload([f"@{index}"], f"browse @{index}")
             if tokens:
                 if bool(action.get("needs_destination")):
                     raise ValueError("Choose a destination plugin and instance before downloading.")
@@ -4294,11 +2883,13 @@ class Handler(BaseHTTPRequestHandler):
             "/probe",
             "/run",
             "/select",
+            "/search",
             "/tags",
             "/tags/preview",
             "/tags/advanced",
             "/title",
             "/urls",
+            "/urls/stage",
             "/pipe",
             "/shutdown",
             "/history",
@@ -4313,6 +2904,7 @@ class Handler(BaseHTTPRequestHandler):
             "/dialog/pick",
             "/upload/stage",
             "/upload/commit",
+            "/mpv/play",
             "/token",
         }:
             self._send(404, {"ok": False, "error": "Not found"})
@@ -4375,6 +2967,9 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._send(200, probe(url))
                 return
+            if path == "/search":
+                self._send(200, run_search_command(body))
+                return
             if path == "/tags":
                 self._send(200, edit_tags(body))
                 return
@@ -4389,6 +2984,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/urls":
                 self._send(200, edit_urls(body))
+                return
+            if path == "/urls/stage":
+                self._send(200, stage_urls(body))
                 return
             if path == "/file/delete":
                 raw_path = str(body.get("path") or "").strip()
@@ -4422,11 +3020,19 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 if not bool(deleter(file_hash, store_name=instance or None, reason="Deleted from Medeia GUI")):
                     raise ValueError("Item deletion failed.")
-                self._send(200, {
+                message = f"Deleted {plugin_name} item {file_hash[:12]}… (including trash)."
+                table_payload = _prune_shared_result_rows({(file_hash, instance)})
+                response: Dict[str, Any] = {
                     "ok": True,
                     "deleted": file_hash,
-                    "message": f"Deleted {plugin_name} item {file_hash[:12]}… (including trash).",
-                })
+                    "message": message,
+                }
+                if table_payload is not None:
+                    response.update(table_payload)
+                    response["ok"] = True
+                    response["deleted"] = file_hash
+                    response["message"] = message
+                self._send(200, response)
                 return
             if path == "/items/delete":
                 self._send(200, delete_items(body))
@@ -4439,6 +3045,28 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/upload/commit":
                 self._send(200, upload_commit(body))
+                return
+            if path == "/mpv/play":
+                raw_target = str(body.get("path") or "").strip()
+                if raw_target.lower().startswith(("http://", "https://")):
+                    if not is_mpv_media_url(raw_target):
+                        self._send(400, {"ok": False, "error": "URL is not an mpv-compatible media URL."})
+                        return
+                    self._send(200, play_mpv_url(
+                        raw_target,
+                        title=str(body.get("title") or ""),
+                        instance=str(body.get("instance") or body.get("store") or ""),
+                        file_hash=str(body.get("hash") or ""),
+                    ))
+                    return
+                target = resolve_view_file(raw_target)
+                if target is None:
+                    self._send(404, {"ok": False, "error": "File not found or outside allowed media folders."})
+                    return
+                if not is_mpv_media_file(target):
+                    self._send(400, {"ok": False, "error": "Not an mpv-compatible media file."})
+                    return
+                self._send(200, play_mpv_file(target, title=str(body.get("title") or "")))
                 return
             if path == "/pipe":
                 indices_value = body.get("indices") if isinstance(body.get("indices"), list) else None

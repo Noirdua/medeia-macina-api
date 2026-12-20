@@ -307,7 +307,13 @@ def _run_install(names: List[str], config: Dict[str, Any], *, update: bool, forc
             f"This plugin depends on: {needed}. Install those too, or cancel.",
             file=sys.stderr,
         )
-        if sys.stdin.isatty():
+        background_job = False
+        try:
+            if hasattr(ctx, "is_background_job"):
+                background_job = bool(ctx.is_background_job())
+        except Exception:
+            background_job = False
+        if sys.stdin.isatty() and not background_job:
             try:
                 answer = input("Install missing plugins? [Y/n]: ").strip().lower()
             except Exception:

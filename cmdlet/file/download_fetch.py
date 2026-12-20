@@ -267,6 +267,7 @@ def _process_explicit_urls(
     downloaded_count = 0
     skipped_duplicate_only = 0
     attempted_download = False
+    failed_urls: List[str] = []
     suppress_nested, batch_total, batch_index, batch_label = self._batch_progress_state(config)
     total_urls = len(raw_urls or [])
 
@@ -537,8 +538,16 @@ def _process_explicit_urls(
             downloaded_count += 1
 
         except Exception as e:
+            failed_urls.append(str(url))
             log(f"Download failed for {url}: {e}", file=sys.stderr)
 
+    if failed_urls:
+        log(
+            f"Failed URLs ({len(failed_urls)}/{total_urls}): "
+            + ", ".join(failed_urls[:10]),
+            file=sys.stderr,
+        )
+        return downloaded_count, 1
     if downloaded_count == 0 and skipped_duplicate_only > 0 and not attempted_download:
         return downloaded_count, 0
     return downloaded_count, None

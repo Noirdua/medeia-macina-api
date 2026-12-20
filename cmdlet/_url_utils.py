@@ -860,6 +860,12 @@ def check_url_exists_in_storage(
             stdin_interactive = bool(sys.stdin and sys.stdin.isatty())
         except Exception:
             stdin_interactive = False
+        if stdin_interactive:
+            try:
+                if hasattr(pipeline_context, "is_background_job") and pipeline_context.is_background_job():
+                    stdin_interactive = False
+            except Exception:
+                pass
         if not stdin_interactive:
             auto_confirm_reason = "non-interactive stdin"
 
