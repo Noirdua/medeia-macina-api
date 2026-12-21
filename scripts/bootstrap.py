@@ -121,7 +121,7 @@ FALLBACK_REPO_URLS = (
     "http://100.115.180.25:3000/Nose/Medeia-Macina-API.git",
 )
 FALLBACK_CLI_REPO_URLS = (
-    "https://github.com/Noirdua/Medeia-Macina.git",
+    "https://github.com/Noirdua/medeia-macina-cli.git",
     "http://100.115.180.25:3000/Nose/Medeia-Macina.git",
 )
 FALLBACK_GUI_REPO_URLS = (
@@ -1347,7 +1347,8 @@ def main() -> int:
             )
             return False
         kind, value = source
-        root_parent = installer_root.parent if installer_root else Path.cwd()
+        # In standalone/piped mode default beside CWD (not CWD's parent).
+        root_parent = repo_root.parent if repo_root else Path.cwd()
         if kind == "local":
             default_cli_dir = Path(value).resolve()
             if not _is_medeia_cli_dir(default_cli_dir):
