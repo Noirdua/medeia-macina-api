@@ -31,6 +31,32 @@ def _settings() -> Dict[str, Any]:
     return server.read_settings()
 
 
+def normalize_api_url(raw: Any) -> tuple[str, str]:
+    """Return (normalized_url, error). Accepts host:port shorthand."""
+    from urllib.parse import urlparse, urlunparse
+
+    text = str(raw or "").strip()
+    if not text:
+        return "", "API URL is required."
+    candidate = text if "://" in text else f"http://{text}"
+    try:
+        parsed = urlparse(candidate)
+    except Exception as exc:
+        return "", f"Invalid API URL: {exc}"
+    scheme = (parsed.scheme or "").strip().lower()
+    if scheme not in {"http", "https"}:
+        return "", "API URL must start with http:// or https://."
+    if not parsed.hostname:
+        return "", "API URL is missing a host name."
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        return "", f"Invalid port in API URL: {exc}"
+    base_path = (parsed.path or "").rstrip("/")
+    normalized = urlunparse((scheme, parsed.netloc, base_path, "", "", ""))
+    return normalized, ""
+
+
 def _request(
     settings: Dict[str, Any],
     method: str,
@@ -39,10 +65,26 @@ def _request(
     *,
     timeout: float = 5.0,
 ) -> tuple[int, Dict[str, Any]]:
+    from urllib.parse import urlparse
+
     from medeia_api import server
 
+    scheme = "http"
     host = server._local_host(settings)
     port = int(settings.get("port") or 8765)
+    base_path = ""
+    raw_url = str(settings.get("url") or "").strip()
+    if raw_url:
+        candidate = raw_url if "://" in raw_url else f"http://{raw_url}"
+        parsed = urlparse(candidate)
+        scheme = (parsed.scheme or "http").lower()
+        host = parsed.hostname or host
+        port = int(parsed.port or (443 if scheme == "https" else 80))
+        base_path = (parsed.path or "").rstrip("/")
+    if base_path:
+        request_path = path if path.startswith("/") else f"/{path}"
+        if not request_path.startswith(base_path + "/") and request_path != base_path:
+            path = f"{base_path}{request_path}"
     headers: Dict[str, str] = {}
     token = str(settings.get("token") or "")
     if token:
@@ -51,7 +93,10 @@ def _request(
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    if scheme == "https":
+        conn = http.client.HTTPSConnection(host, port, timeout=timeout)
+    else:
+        conn = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
         conn.request(method, path, body=data, headers=headers)
         response = conn.getresponse()
@@ -64,6 +109,20 @@ def _request(
     except Exception:
         parsed = {}
     return status, parsed if isinstance(parsed, dict) else {}
+
+
+def probe_connection(settings: Dict[str, Any], *, timeout: float = 3.5) -> tuple[bool, str, int]:
+    """Verify API connectivity and token against /status."""
+    try:
+        status, data = _request(settings, "GET", "/status", timeout=timeout)
+    except Exception as exc:
+        return False, f"Could not reach API: {exc}", 0
+    if status == 200 and bool(data.get("ok")):
+        return True, "Connection verified", status
+    if status in {401, 403}:
+        return False, "Authentication failed — check the API token.", status
+    error = str(data.get("error") or data.get("message") or "").strip()
+    return False, error or f"API returned HTTP {status}.", status
 
 
 def _should_route(tokens: List[str]) -> Optional[Dict[str, Any]]:
@@ -86,6 +145,9 @@ def _should_route(tokens: List[str]) -> Optional[Dict[str, Any]]:
 def _ensure_api(settings: Dict[str, Any]) -> bool:
     from medeia_api import server
 
+    if str(settings.get("url") or "").strip():
+        ok, _message, _status = probe_connection(settings, timeout=1.5)
+        return ok
     if server.running_status(timeout=0.8):
         return True
     try:

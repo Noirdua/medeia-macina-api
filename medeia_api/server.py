@@ -140,11 +140,31 @@ def read_settings(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         port = int(block.get("port") or os.environ.get("MEDEIA_API_PORT") or 8765)
     except (TypeError, ValueError):
         port = 8765
+    raw_url = str(block.get("url") or block.get("api_url") or block.get("base_url") or os.environ.get("MEDEIA_API_URL") or "").strip()
+    normalized_url = ""
+    if raw_url:
+        try:
+            from urllib.parse import urlparse, urlunparse
+
+            candidate = raw_url if "://" in raw_url else f"http://{raw_url}"
+            parsed = urlparse(candidate)
+            if parsed.scheme.lower() in {"http", "https"} and parsed.hostname:
+                normalized_url = urlunparse((
+                    parsed.scheme.lower(),
+                    parsed.netloc,
+                    (parsed.path or "").rstrip("/"),
+                    "",
+                    "",
+                    "",
+                ))
+        except Exception:
+            normalized_url = ""
     return {
         "enabled": True,
         "host": host,
         "port": port,
         "token": str(block.get("token") or os.environ.get("MEDEIA_API_TOKEN") or "").strip(),
+        "url": normalized_url,
     }
 
 

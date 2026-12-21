@@ -1453,8 +1453,9 @@ def main() -> int:
             print(f"CLI installed at: {cli_dir}")
             print(f"Environment path: {cli_venv}")
             print("Launch command from terminal: mm")
+            print("On first launch, mm will ask for the Medeia API URL and token to connect.")
             print("Inside the app: .config")
-            print("Start API: mm api --start (configure the API URL/token as needed; use --frontend api for a local API service)")
+            print("Start a local API: mm api --start (or connect to a remote API URL)")
             print()
         return True
 
