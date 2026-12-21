@@ -2999,7 +2999,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 from plugins.foliate.reader_files import (
                     book_mime_for_name,
-                    fetch_remote_book,
+                    cached_remote_book,
                     is_book_filename,
                     reader_settings,
                 )
@@ -3020,11 +3020,16 @@ class Handler(BaseHTTPRequestHandler):
                 if not is_book_filename(filename_param or target.name):
                     self._send(400, {"ok": False, "error": "Not a supported ebook file."})
                     return
-                self._send_file(target)
+                self._serve_reader_path(
+                    target,
+                    content_type=book_mime_for_name(filename_param or target.name),
+                    filename=filename_param or target.name,
+                    range_header=self.headers.get("Range"),
+                )
                 return
             if raw_url:
                 try:
-                    data, content_type, filename = fetch_remote_book(
+                    file_path, content_type, filename = cached_remote_book(
                         raw_url,
                         instance=instance_param,
                         filename_hint=filename_param,
@@ -3032,22 +3037,12 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:
                     self._send(400, {"ok": False, "error": str(exc)})
                     return
-                from urllib.parse import quote as _url_quote
-
-                safe_name = str(filename or "book").encode("ascii", "replace").decode("ascii")
-                safe_name = safe_name.replace('"', "").replace("\r", "").replace("\n", "")
-                encoded_name = _url_quote(str(filename or "book"), safe="")
-                self.send_response(200)
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.send_header("Content-Type", content_type or book_mime_for_name(filename))
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header(
-                    "Content-Disposition",
-                    f'inline; filename="{safe_name}"; filename*=UTF-8\'\'{encoded_name}',
+                self._serve_reader_path(
+                    file_path,
+                    content_type=content_type or book_mime_for_name(filename),
+                    filename=filename,
+                    range_header=self.headers.get("Range"),
                 )
-                self.end_headers()
-                self.wfile.write(data)
                 return
             self._send(400, {"ok": False, "error": "Reader request needs a path or url."})
             return
@@ -3069,6 +3064,78 @@ class Handler(BaseHTTPRequestHandler):
             "auth": bool(str(self.settings.get("token") or "")),
             "versions": _dependency_versions(),
         })
+
+    def _serve_reader_path(
+        self,
+        target: Path,
+        *,
+        content_type: str,
+        filename: str,
+        range_header: Optional[str] = None,
+    ) -> None:
+        from urllib.parse import quote as _url_quote
+
+        try:
+            size = int(target.stat().st_size)
+        except Exception:
+            self._send(404, {"ok": False, "error": "Book file not found."})
+            return
+        start, end = 0, max(0, size - 1)
+        partial = False
+        if range_header:
+            raw_range = str(range_header).strip()
+            if raw_range.lower().startswith("bytes="):
+                spec = raw_range[6:].split(",", 1)[0].strip()
+                try:
+                    if spec.startswith("-"):
+                        suffix = int(spec[1:])
+                        if suffix > 0:
+                            start = max(0, size - suffix)
+                            end = size - 1
+                            partial = True
+                    elif "-" in spec:
+                        first, last = spec.split("-", 1)
+                        start = int(first) if first.strip() else 0
+                        end = int(last) if last.strip() else size - 1
+                        end = min(end, size - 1)
+                        partial = start <= end and start < size
+                except Exception:
+                    partial = False
+        if not partial:
+            start, end = 0, max(0, size - 1)
+        length = max(0, end - start + 1)
+        safe_name = str(filename or "book").encode("ascii", "replace").decode("ascii")
+        safe_name = safe_name.replace('"', "").replace("\r", "").replace("\n", "")
+        encoded_name = _url_quote(str(filename or "book"), safe="")
+        self.send_response(206 if partial else 200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Type", content_type or "application/octet-stream")
+        self.send_header("Content-Length", str(length))
+        if partial:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header(
+            "Content-Disposition",
+            f'inline; filename="{safe_name}"; filename*=UTF-8\'\'{encoded_name}',
+        )
+        self.end_headers()
+        if length <= 0:
+            return
+        try:
+            with target.open("rb") as handle:
+                handle.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = handle.read(min(262144, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+        except Exception:
+            return
 
     def _serve_reader_asset(self, path: str) -> None:
         from urllib.parse import unquote
