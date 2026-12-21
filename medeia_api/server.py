@@ -718,6 +718,7 @@ def _table_payload() -> Dict[str, Any]:
     rows: List[List[str]] = []
     actions: List[Dict[str, Any]] = []
     row_plugins: List[str] = []
+    row_sources: List[Dict[str, str]] = []
     title = ""
     if table is None:
         return {
@@ -750,19 +751,49 @@ def _table_payload() -> Dict[str, Any]:
             columns = [str(pair[0]) for pair in pairs if isinstance(pair, (list, tuple)) and pair]
         rows.append([str(pair[1] if isinstance(pair, (list, tuple)) and len(pair) > 1 else "") for pair in pairs])
         row_plugin = ""
+        row_instance = ""
         for pair in pairs:
             if not isinstance(pair, (list, tuple)) or len(pair) < 2:
                 continue
-            if str(pair[0]).strip().lower() == "plugin":
+            label = str(pair[0]).strip().lower()
+            if label == "plugin" and not row_plugin:
                 row_plugin = str(pair[1]).strip()
-                break
-        row_plugins.append(row_plugin)
+            elif label in {"instance", "store"} and not row_instance:
+                row_instance = str(pair[1]).strip()
         fallback_item = items[index - 1] if index - 1 < len(items) else None
         actions.append(_row_action(table, row, index, fallback_item))
         payload = getattr(row, "payload", None)
         if payload is None and index - 1 < len(items):
             payload = items[index - 1]
         stored_items.append(payload)
+        try:
+            item_meta = payload if isinstance(payload, dict) else {}
+            if not isinstance(item_meta, dict):
+                item_meta = {}
+            full_meta = getattr(payload, "full_metadata", None)
+            if not isinstance(full_meta, dict):
+                full_meta = item_meta.get("full_metadata") if isinstance(item_meta.get("full_metadata"), dict) else {}
+            if not row_plugin:
+                row_plugin = str(
+                    getattr(payload, "table", None)
+                    or item_meta.get("table")
+                    or full_meta.get("provider")
+                    or full_meta.get("plugin")
+                    or ""
+                ).strip()
+            if not row_instance:
+                row_instance = str(
+                    getattr(payload, "store", None)
+                    or item_meta.get("store")
+                    or item_meta.get("instance")
+                    or full_meta.get("store")
+                    or full_meta.get("instance")
+                    or ""
+                ).strip()
+        except Exception:
+            pass
+        row_plugins.append(row_plugin)
+        row_sources.append({"plugin": row_plugin, "instance": row_instance})
         if len(rows) >= 100:
             break
     public = []
@@ -804,6 +835,7 @@ def _table_payload() -> Dict[str, Any]:
         "total": total if total is not None else len(rows),
         "details": details,
         "bulk": {"tags": bulk_tags, "urls": bulk_urls, "delete": bulk_delete},
+        "row_sources": row_sources,
     }
 
 
@@ -875,6 +907,12 @@ def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         seen.add(name)
         cls = info.plugin_class
         configured = False
+        missing_deps = False
+        try:
+            missing_fn = getattr(cls, "missing_plugin_depends", None)
+            missing_deps = bool(missing_fn()) if callable(missing_fn) else False
+        except Exception:
+            missing_deps = False
         try:
             plugin_obj = cls(config)
             validate_fn = getattr(plugin_obj, "validate", None)
@@ -891,6 +929,7 @@ def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             "supports_upload": "add-file" in set(getattr(info, "supported_cmdlets", []) or []),
             "supports_search": "search-file" in set(getattr(info, "supported_cmdlets", []) or []),
             "configured": configured,
+            "available": bool(configured and not missing_deps),
         })
     plugins.sort(key=lambda item: item["name"])
     commands: List[Dict[str, Any]] = []
@@ -2635,6 +2674,7 @@ def pipe_row(
     instance: str,
     indices: Optional[List[Any]] = None,
     tags: Optional[Any] = None,
+    targets: Optional[Any] = None,
 ) -> Dict[str, Any]:
     act = str(action or "add").strip().lower()
     if act != "add":
@@ -2685,6 +2725,72 @@ def pipe_row(
                 tag_values.append(cleaned)
     if tag_values and not _plugin_profile(target_plugin).get("tags"):
         raise ValueError(f"Plugin '{target_plugin}' does not support tags.")
+    raw_targets = targets if isinstance(targets, dict) else {}
+    target_values: Dict[str, str] = {}
+    for key, value in raw_targets.items():
+        key_text = str(key or "").strip()
+        value_text = str(value or "").strip()
+        if key_text and value_text:
+            target_values[key_text] = value_text
+    try:
+        field_payload = upload_target_fields(target_plugin, instance_name)
+        target_fields = field_payload.get("fields") if isinstance(field_payload, dict) else []
+    except Exception:
+        target_fields = []
+    if isinstance(target_fields, list):
+        for field in target_fields:
+            if not isinstance(field, dict) or not field.get("required"):
+                continue
+            field_key = str(field.get("key") or "").strip()
+            if field_key and not target_values.get(field_key):
+                label = str(field.get("label") or field_key)
+                destination = f"{target_plugin}{' / ' + instance_name if instance_name else ''}"
+                raise ValueError(f"{destination} requires '{label}' for upload.")
+    # Refuse copying items back into the same plugin instance (duplicate).
+    source_items = seed_items or []
+    for selected_index in selected:
+        if selected_index < 1 or selected_index > len(source_items):
+            continue
+        item = source_items[selected_index - 1]
+        try:
+            item_meta = item if isinstance(item, dict) else {}
+            full_meta = getattr(item, "full_metadata", None)
+            if not isinstance(full_meta, dict):
+                full_meta = item_meta.get("full_metadata") if isinstance(item_meta.get("full_metadata"), dict) else {}
+            src_plugin = str(
+                getattr(item, "table", None)
+                or item_meta.get("table")
+                or full_meta.get("provider")
+                or full_meta.get("plugin")
+                or ""
+            ).strip()
+            src_instance = str(
+                getattr(item, "store", None)
+                or item_meta.get("store")
+                or item_meta.get("instance")
+                or full_meta.get("store")
+                or full_meta.get("instance")
+                or ""
+            ).strip()
+        except Exception:
+            continue
+        if not src_plugin or src_plugin.lower() != target_plugin.lower():
+            continue
+        same_instance = False
+        if src_instance and instance_name:
+            same_instance = src_instance.lower() == instance_name.lower()
+        elif not src_instance and configured_instances and instance_name:
+            same_instance = (
+                len(configured_instances) == 1
+                and configured_instances[0].lower() == instance_name.lower()
+            )
+        elif not configured_instances and not instance_name:
+            same_instance = True
+        if same_instance:
+            destination = f"{target_plugin}{' / ' + instance_name if instance_name else ''}"
+            raise ValueError(
+                f"Cannot copy to the same plugin instance ({destination}); choose a different instance."
+            )
     if len(selected) == 1:
         selection_token = f"@{selected[0]}"
     else:
@@ -2692,6 +2798,13 @@ def pipe_row(
     tokens = [selection_token, "|", "file", "-add", "-plugin", target_plugin]
     if instance_name:
         tokens.extend(["-instance", instance_name])
+    query_parts: List[str] = []
+    for key_text, value_text in target_values.items():
+        if any(ch in value_text for ch in ' \t\r\n,"[]'):
+            value_text = '"' + value_text.replace('"', '') + '"'
+        query_parts.append(f"{key_text}:{value_text}")
+    if query_parts:
+        tokens.extend(["-query", ",".join(query_parts)])
     if tag_values:
         metadata_tokens = ["|", "metadata", "-add"]
         if instance_name:
@@ -3437,6 +3550,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(body.get("instance") or ""),
                     indices=indices_value,
                     tags=body.get("tags"),
+                    targets=body.get("targets") if body.get("targets") is not None else body.get("upload_targets"),
                 ))
                 return
             if path == "/select":
