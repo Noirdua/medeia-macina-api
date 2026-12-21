@@ -20,7 +20,7 @@ from SYS.item_accessors import get_field
 from SYS.payload_builders import build_table_result_payload
 from SYS.result_table import Table
 from SYS.rich_display import stderr_console as get_stderr_console
-from rich.prompt import Confirm
+from SYS.rich_compat import confirm_ask as Confirm
 from contextlib import AbstractContextManager, nullcontext
 
 __all__ = [

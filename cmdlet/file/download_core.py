@@ -27,7 +27,7 @@ from SYS.result_table import Table, build_display_row
 from SYS.rich_display import stderr_console as get_stderr_console
 from SYS import pipeline as pipeline_context
 from SYS.item_accessors import get_result_title
-from rich.prompt import Prompt
+from SYS.rich_compat import prompt_ask as Prompt
 from SYS.selection_builder import (
     build_hash_store_selection,
     extract_selection_fields,

@@ -1,6 +1,6 @@
 """Central Rich output helpers.
 
-Opinionated: `rich` is a required dependency.
+`rich` is optional for API-only installs; falls back to plain output when absent.
 
 This module centralizes Console instances so tables/panels render consistently and
 so callers can choose stdout vs stderr explicitly (important for pipeline-safe
@@ -71,14 +71,21 @@ def terminal_supports_live_progress() -> bool:
 def _ensure_consoles() -> None:
     global _STDOUT_CONSOLE, _STDERR_CONSOLE
     if _STDOUT_CONSOLE is None:
-        from rich.console import Console
-        from rich.pretty import install as _pretty_install
         try:
-            _pretty_install(max_string=100_000, max_length=100_000)
-        except TypeError:
-            _pretty_install()
-        except Exception:
-            pass
+            from rich.console import Console
+            from rich.pretty import install as _pretty_install
+            try:
+                _pretty_install(max_string=100_000, max_length=100_000)
+            except TypeError:
+                _pretty_install()
+            except Exception:
+                pass
+        except ImportError:
+            from SYS.rich_compat import plain_console
+
+            _STDOUT_CONSOLE = plain_console(sys.stdout)
+            _STDERR_CONSOLE = plain_console(sys.stderr)
+            return
         console_kwargs: Dict[str, Any] = {}
         try:
             from SYS.config import load_config
@@ -223,8 +230,13 @@ def console_for(file: Any) -> Any:
     if file is sys.stderr:
         _ensure_consoles()
         return _STDERR_CONSOLE
-    from rich.console import Console
-    return Console(file=file)
+    try:
+        from rich.console import Console
+        return Console(file=file)
+    except ImportError:
+        from SYS.rich_compat import plain_console
+
+        return plain_console(file)
 
 
 @contextlib.contextmanager
@@ -263,10 +275,19 @@ def capture_rich_output(*, stdout: Any, stderr: Any) -> Iterator[None]:
 
     previous_stdout = _STDOUT_CONSOLE
     previous_stderr = _STDERR_CONSOLE
-    from rich.console import Console
     try:
-        _STDOUT_CONSOLE = Console(file=stdout)
-        _STDERR_CONSOLE = Console(file=stderr)
+        from rich.console import Console
+    except ImportError:
+        Console = None
+    try:
+        if Console is not None:
+            _STDOUT_CONSOLE = Console(file=stdout)
+            _STDERR_CONSOLE = Console(file=stderr)
+        else:
+            from SYS.rich_compat import plain_console
+
+            _STDOUT_CONSOLE = plain_console(stdout)
+            _STDERR_CONSOLE = plain_console(stderr)
         yield
     finally:
         _STDOUT_CONSOLE = previous_stdout
@@ -278,10 +299,18 @@ def show_plugin_config_panel(
     config: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Show which required plugin settings are missing."""
-    from rich.table import Table as RichTable
-    from rich.console import Group
-    from rich.panel import Panel
-    from rich.text import Text
+    try:
+        from rich.table import Table as RichTable
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+    except ImportError:
+        from PluginCore.registry import get_plugin_class
+        names = [plugin_names] if isinstance(plugin_names, str) else list(plugin_names or [])
+        print("The following plugins are unavailable:")
+        for name in names:
+            print(f" - {name}")
+        return
     from PluginCore.registry import get_plugin_class
 
     if isinstance(plugin_names, str):
@@ -347,9 +376,13 @@ def show_plugin_config_panel(
 
 
 def show_no_search_plugins_panel() -> None:
-    from rich.console import Group
-    from rich.panel import Panel
-    from rich.text import Text
+    try:
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+    except ImportError:
+        print("No plugins found for searching.")
+        return
 
     group = Group(
         Text("No plugins found for searching.\n"),
@@ -374,10 +407,14 @@ def show_store_config_panel(
     store_names: str | List[str],
 ) -> None:
     """Show a panel when a plugin or instance is missing. Legacy name."""
-    from rich.table import Table as RichTable
-    from rich.console import Group
-    from rich.panel import Panel
-    from rich.text import Text
+    try:
+        from rich.table import Table as RichTable
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+    except ImportError:
+        print("Plugin or instance not found.")
+        return
 
     if isinstance(store_names, str):
         names = [s.strip() for s in store_names.split(",") if s.strip()]
@@ -410,10 +447,14 @@ def show_store_config_panel(
 
 def show_available_plugins_panel(plugin_names: List[str]) -> None:
     """Show a Rich panel listing available/configured plugins."""
-    from rich.columns import Columns
-    from rich.console import Group
-    from rich.panel import Panel
-    from rich.text import Text
+    try:
+        from rich.columns import Columns
+        from rich.console import Group
+        from rich.panel import Panel
+        from rich.text import Text
+    except ImportError:
+        print("Configured plugins.")
+        return
 
     if not plugin_names:
         return
@@ -555,6 +596,9 @@ def render_item_details_panel(item: Dict[str, Any], *, title: Optional[str] = No
     
     with suspend_live_output():
         stdout_console().print()
-        stdout_console().print(view.to_rich())
+        try:
+            stdout_console().print(view.to_rich())
+        except ImportError:
+            stdout_console().print(str(view))
 
 

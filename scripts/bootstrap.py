@@ -1371,7 +1371,7 @@ def main() -> int:
             return False
         print(f"Installing CLI frontend from {cli_dir}...")
         run(
-            [str(venv_py), "-m", "pip", "install", "--no-deps", "-e", str(cli_dir)],
+            [str(venv_py), "-m", "pip", "install", "--no-cache-dir", "-e", str(cli_dir)],
             quiet=args.quiet and not args.debug,
             debug=args.debug,
         )

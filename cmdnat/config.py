@@ -1553,12 +1553,15 @@ def _show_value_edit_help(
         value_style = syntax_color_style(current_display)
     current_line: Any = f"Current value: {current_display if str(current_display or '').strip() else '(empty)'}"
     if value_style:
-        from rich.text import Text
+        try:
+            from rich.text import Text
 
-        current_line = Text.assemble(
-            "Current value: ",
-            (f"██ {current_display}", value_style),
-        )
+            current_line = Text.assemble(
+                "Current value: ",
+                (f"██ {current_display}", value_style),
+            )
+        except ImportError:
+            current_line = f"Current value: {current_display}"
     table.set_header_lines([
         f"Free-text setting: {display_name}",
         current_line,

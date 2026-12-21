@@ -17,7 +17,7 @@ from SYS.result_table import Table, build_display_row
 from SYS.rich_display import stderr_console as get_stderr_console
 from SYS import pipeline as pipeline_context
 from SYS.utils import config_get, sha256_file
-from rich.prompt import Prompt
+from SYS.rich_compat import prompt_ask as Prompt
 from SYS.selection_builder import build_hash_store_selection
 from API.HTTP import download_direct_file
 

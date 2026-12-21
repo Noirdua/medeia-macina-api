@@ -149,12 +149,15 @@ def render_system_predicate_line(
     if not active:
         return None
 
-    from rich.text import Text
+    try:
+        from rich.text import Text
 
-    line = Text()
-    line.append("system ", style="dim")
-    line.append("  ".join(pred.display for pred in active), style=style)
-    return line
+        line = Text()
+        line.append("system ", style="dim")
+        line.append("  ".join(pred.display for pred in active), style=style)
+        return line
+    except ImportError:
+        return "system " + "  ".join(pred.display for pred in active)
 
 
 # --- Completion -----------------------------------------------------------

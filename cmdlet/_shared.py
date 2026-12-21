@@ -30,7 +30,7 @@ from SYS.result_publication import publish_result_table
 from SYS.result_table import Table
 from SYS.rich_display import stderr_console as get_stderr_console
 from SYS.cmdlet_spec import Cmdlet, CmdletArg, QueryArg, SharedArgs, parse_cmdlet_args
-from rich.prompt import Confirm
+from SYS.rich_compat import confirm_ask as Confirm
 
 from ._tag_utils import (
     set_tag_groups_path,

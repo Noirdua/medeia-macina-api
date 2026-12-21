@@ -6,8 +6,25 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from prompt_toolkit.completion import Completer, Completion
-from prompt_toolkit.document import Document
+try:
+    from prompt_toolkit.completion import Completer, Completion
+    from prompt_toolkit.document import Document
+except ImportError:  # prompt_toolkit is optional for API-only installs
+    class Completer:  # type: ignore
+        def __init__(self, *args, **kwargs):
+            pass
+
+    class Completion:  # type: ignore
+        def __init__(self, text="", start_position=0, display=None, display_meta=None, **kwargs):
+            self.text = text
+            self.start_position = start_position
+            self.display = display
+            self.display_meta = display_meta
+
+    class Document:  # type: ignore
+        def __init__(self, text="", cursor_position=None):
+            self.text = text
+            self.cursor_position = len(text) if cursor_position is None else cursor_position
 
 from SYS.cmdlet_catalog import (
     get_cmdlet_arg_choices,

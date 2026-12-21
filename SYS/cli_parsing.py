@@ -13,7 +13,10 @@ from SYS.logger import debug
 # Prompt-toolkit lexer types are optional and expensive (~300ms). Use find_spec
 # to detect availability without importing, then lazy-load on first use.
 import importlib.util as _importlib_util
-_PTK_AVAILABLE: bool = _importlib_util.find_spec("prompt_toolkit") is not None
+try:
+    _PTK_AVAILABLE: bool = _importlib_util.find_spec("prompt_toolkit") is not None
+except Exception:
+    _PTK_AVAILABLE = False
 
 _ptk_Document: Any = None
 _ptk_Lexer: Any = None

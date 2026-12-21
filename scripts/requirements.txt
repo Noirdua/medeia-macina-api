@@ -1,7 +1,3 @@
-typer>=0.9.0
-rich>=13.7.0
-prompt-toolkit>=3.0.0
-textual>=0.30.0
 requests>=2.31.0
 httpx>=0.25.0
 charset-normalizer>=3.2.0
@@ -15,3 +11,4 @@ ffmpeg-python>=0.2.0
 lxml>=4.9.0
 tqdm>=4.66.0
 python-dateutil>=2.8.0
+# CLI frontend packages (typer, rich, prompt-toolkit, textual) are installed only when --frontend cli/both is selected.

@@ -11,10 +11,6 @@ license = {text = "MIT"}
 authors = [{name = "Medeia"}]
 keywords = ["media", "search", "management", "hydrus", "download", "api"]
 dependencies = [
-    "typer>=0.9.0",
-    "rich>=13.7.0",
-    "prompt-toolkit>=3.0.0",
-    "textual>=0.30.0",
     "requests>=2.31.0",
     "charset-normalizer>=3.2.0",
     "certifi>=2024.12.0",
@@ -32,6 +28,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+cli = [
+    "typer>=0.9.0",
+    "rich>=13.7.0",
+    "prompt-toolkit>=3.0.0",
+    "textual>=0.30.0",
+]
 impersonate = ["curl_cffi>=0.7.0"]
 dev = [
     "pytest>=7.4.0",

@@ -1363,7 +1363,36 @@ def _load_payload(value: Optional[str]) -> Dict[str, Any]:
     return data
 
 
-import typer
+try:
+    import typer
+except ImportError:  # API core does not require the CLI frontend dependency
+    class _TyperStub:
+        class Exit(Exception):
+            def __init__(self, code: int = 1):
+                self.code = code
+                super().__init__(str(code))
+
+        class Typer:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def command(self, *args, **kwargs):
+                def decorator(func):
+                    return func
+                return decorator
+
+            def __call__(self, *args, **kwargs):
+                raise RuntimeError("typer is not installed; metadata CLI commands are unavailable.")
+
+        @staticmethod
+        def Argument(default=..., *args, **kwargs):
+            return None if default is ... else default
+
+        @staticmethod
+        def Option(default=..., *args, **kwargs):
+            return None if default is ... else default
+
+    typer = _TyperStub
 
 app = typer.Typer(help="Fetch metadata tags for known services")
 
