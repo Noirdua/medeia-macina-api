@@ -11,6 +11,33 @@ Core engine and HTTP API service for Medeia-Macina.
 - `scripts/bootstrap.py` — main installer (venv, deps, Hydrus extras, optional frontends)
 - `docs/` — core and plugin documentation
 
+## Installation
+
+No checkout or manual clone is required. Copy and paste the quick-install command
+for your platform; it downloads `scripts/bootstrap.py` from GitHub and runs it
+with Python. The installer creates `Medeia-Macina-API` (in the current folder on
+Windows, or your home folder on Linux/macOS), builds a `.venv`, installs
+dependencies, and completes an API-only install.
+
+**Windows (PowerShell / CMD):**
+
+```powershell
+python -c "import urllib.request; exec(compile(urllib.request.urlopen('https://raw.githubusercontent.com/Noirdua/medeia-macina-api/main/scripts/bootstrap.py', timeout=30).read().decode(), 'bootstrap.py', 'exec'))" --frontend api --yes
+```
+
+**Linux / macOS:**
+
+```bash
+python3 -c "import urllib.request; exec(compile(urllib.request.urlopen('https://raw.githubusercontent.com/Noirdua/medeia-macina-api/main/scripts/bootstrap.py', timeout=30).read().decode(), 'bootstrap.py', 'exec'))" --frontend api --yes
+```
+
+To choose the install folder, add `--install-dir "C:\Medeia-Macina-API"` (or any
+folder) before `--frontend api`. For the interactive installer menu (API, Web
+GUI + API, CLI, Hydrus extras, or uninstall), omit `--frontend api --yes`.
+
+The same install instructions are available at the API root page when the API is
+running, for example `http://127.0.0.1:8765/`.
+
 ## Start the API
 
 Run from this repository after installing. `run_api.py` automatically uses the

@@ -634,6 +634,12 @@ def main() -> int:
         help="Folder name or path used when cloning Medeia-Macina-API (default: Medeia-Macina-API)",
     )
     parser.add_argument(
+        "--install-dir",
+        type=str,
+        default=None,
+        help="Destination folder for the Medeia-Macina-API checkout in standalone/web installs (implies the path prompt is skipped)",
+    )
+    parser.add_argument(
         "--medeia-cli-repo",
         type=str,
         default=None,
@@ -671,7 +677,7 @@ def main() -> int:
         "-y",
         "--yes",
         action="store_true",
-        help="Assume yes for confirmation prompts during uninstall",
+        help="Assume yes/defaults for prompts (quick install and uninstall confirmations)",
     )
     parser.add_argument(
         "--repo-url",
@@ -1185,6 +1191,8 @@ def main() -> int:
         return None
 
     def _resolve_medeia_api_source() -> tuple[str, str] | None:
+        if repo_root is not None and _is_valid_mm_repo(repo_root):
+            return "local", str(repo_root.resolve())
         if (installer_root / "pyproject.toml").exists() and (installer_root / "medeia_api").is_dir():
             return "local", str(installer_root.resolve())
         explicit = str(args.medeia_api_repo or MEDEIA_API_REPO_URL or "").strip()
@@ -2211,46 +2219,76 @@ exit $exitCode
             return False
 
         try:
-            # When piped, script_path is None. We don't want to use the detected repo_root
-            # because that's just CWD.
-            if script_path is not None and repo_root is not None and _is_valid_mm_repo(repo_root):
-                default_install = repo_root
-            elif script_path is not None:
-                default_install = installer_root.parent / repo_dir_name
-            else:
-                # When piped, default to home folder on POSIX, CWD on Windows
-                if platform.system().lower() != "windows":
-                    default_install = Path.home() / repo_dir_name
-                else:
-                    default_install = Path.cwd() / repo_dir_name
-
-            print("\n[MEDEIA API INSTALL]")
-            print(f"Current working directory: {Path.cwd()}")
-            print("Where would you like to install the Medeia API core?")
-
-            # Use sys.stdin.readline() to be more robust than input() in some terminal environments
-            sys.stdout.write(f"Installation directory [{default_install}]: ")
-            sys.stdout.flush()
-            install_dir_raw = sys.stdin.readline().strip()
-
-            if not install_dir_raw:
-                install_path = default_install
-            else:
-                # Resolve while expanding user paths (~) and environment variables ($HOME)
-                expanded = os.path.expandvars(os.path.expanduser(install_dir_raw))
+            explicit_dir = str(getattr(args, "install_dir", None) or "").strip()
+            if explicit_dir:
+                expanded = os.path.expandvars(os.path.expanduser(explicit_dir))
                 install_path = Path(expanded).resolve()
+                default_install = install_path
+                if not args.quiet:
+                    print("\n[MEDEIA API INSTALL]")
+                    print(f"Using requested installation directory: {install_path}")
+                if install_path.exists():
+                    if install_path.is_file():
+                        print(f"Error: {install_path} is a file; choose a folder path.", file=sys.stderr)
+                        return False
+                    if not _is_valid_mm_repo(install_path):
+                        try:
+                            has_contents = any(install_path.iterdir())
+                        except Exception:
+                            has_contents = True
+                        if has_contents:
+                            print(
+                                f"Error: {install_path} exists and is not an empty folder or Medeia-Macina-API checkout.",
+                                file=sys.stderr,
+                            )
+                            return False
+            else:
+                # When piped, script_path is None. We don't want to use the detected repo_root
+                # because that's just CWD.
+                if script_path is not None and repo_root is not None and _is_valid_mm_repo(repo_root):
+                    default_install = repo_root
+                elif script_path is not None:
+                    default_install = installer_root.parent / repo_dir_name
+                else:
+                    # When piped, default to home folder on POSIX, CWD on Windows
+                    if platform.system().lower() != "windows":
+                        default_install = Path.home() / repo_dir_name
+                    else:
+                        default_install = Path.cwd() / repo_dir_name
 
-            if install_path is None:
-                print("Error: Could not determine installation path.", file=sys.stderr)
-                return False
+                if args.yes or args.quiet or not sys.stdin.isatty():
+                    install_path = default_install
+                    if not args.quiet:
+                        print("\n[MEDEIA API INSTALL]")
+                        print(f"Using default installation directory: {install_path}")
+                else:
+                    print("\n[MEDEIA API INSTALL]")
+                    print(f"Current working directory: {Path.cwd()}")
+                    print("Where would you like to install the Medeia API core?")
 
-            if install_path.exists() and install_path.is_dir() and not _is_valid_mm_repo(install_path):
-                try:
-                    has_contents = any(install_path.iterdir())
-                except Exception:
-                    has_contents = False
-                if has_contents:
-                    install_path = install_path / repo_dir_name
+                    # Use sys.stdin.readline() to be more robust than input() in some terminal environments
+                    sys.stdout.write(f"Installation directory [{default_install}]: ")
+                    sys.stdout.flush()
+                    install_dir_raw = sys.stdin.readline().strip()
+
+                    if not install_dir_raw:
+                        install_path = default_install
+                    else:
+                        # Resolve while expanding user paths (~) and environment variables ($HOME)
+                        expanded = os.path.expandvars(os.path.expanduser(install_dir_raw))
+                        install_path = Path(expanded).resolve()
+
+                if install_path is None:
+                    print("Error: Could not determine installation path.", file=sys.stderr)
+                    return False
+
+                if install_path.exists() and install_path.is_dir() and not _is_valid_mm_repo(install_path):
+                    try:
+                        has_contents = any(install_path.iterdir())
+                    except Exception:
+                        has_contents = False
+                    if has_contents:
+                        install_path = install_path / repo_dir_name
 
         except (EOFError, KeyboardInterrupt):
             return False
@@ -2602,8 +2640,10 @@ exit $exitCode
             print(f"Error installing service: {exc}", file=sys.stderr)
             return False
 
-    # If no specific action flag is passed and we're in a terminal (or we're being piped), show the menu
-    if (sys.stdin.isatty() or sys.stdout.isatty() or script_path is None) and not args.quiet:
+    # If no specific action flag is passed and we're in a terminal (or we're being piped), show the menu.
+    # Quick mode (--yes with an explicit --frontend) skips the menu so one-liners can install directly.
+    quick_mode = bool(args.yes and args.frontend is not None)
+    if (sys.stdin.isatty() or sys.stdout.isatty() or script_path is None) and not args.quiet and not quick_mode:
         while True:
             sel = _interactive_menu()
             if sel == "install":

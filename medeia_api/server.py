@@ -2799,6 +2799,17 @@ class Handler(BaseHTTPRequestHandler):
         if body:
             self.wfile.write(body)
 
+    def _send_html(self, html: str, status: int = 200) -> None:
+        body = str(html or "").encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
     def _authorized(self) -> bool:
         token = str(self.settings.get("token") or "")
         if not token:
@@ -2873,6 +2884,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed_url = urlparse(self.path)
         path = parsed_url.path
+        if path in {"/", "/install", "/install/"}:
+            try:
+                from .landing import render_landing_page
+
+                self._send_html(render_landing_page())
+            except Exception as exc:
+                self._send(500, {"ok": False, "error": f"Could not render install page: {exc}"})
+            return
         if path.startswith("/job/"):
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Bad token"})
