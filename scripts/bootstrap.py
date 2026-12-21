@@ -127,6 +127,7 @@ FALLBACK_CLI_REPO_URLS = (
 FALLBACK_GUI_REPO_URLS = (
     "https://github.com/Noirdua/medeia-macina-gui.git",
 )
+API_SOURCE_ARCHIVE_URL = "https://github.com/Noirdua/medeia-macina-api/archive/refs/heads/main.zip"
 REPO_URL = str(os.environ.get("MM_API_REPO_URL") or os.environ.get("MM_REPO_URL") or "").strip()
 CLI_REPO_URL = str(os.environ.get("MM_CLI_REPO") or "").strip()
 HYDRUS_REPO_URL = "https://github.com/hydrusnetwork/hydrus.git"
@@ -619,7 +620,7 @@ def main() -> int:
         "--frontend",
         choices=("cli", "api", "gui", "both"),
         default=None,
-        help="Frontend to install: cli, api (API service only), gui (web GUI only; npm-based, connects to an API), or both (CLI + API + GUI)",
+        help="Frontend to install: cli (CLI frontend with its own venv and API core package), api (API service only), gui (web GUI only; npm-based, connects to an API), or both (CLI + API + GUI)",
     )
     parser.add_argument(
         "--medeia-api-repo",
@@ -1084,9 +1085,11 @@ def main() -> int:
             return candidate.resolve()
         return (parent / text).resolve()
 
-    def _prompt_directory(label: str, default: Path, *, context: str = "") -> Path | None:
+    def _prompt_directory(label: str, default: Path, *, context: str = "", force_prompt: bool = False) -> Path | None:
         """Ask the user where a component should be installed."""
-        if args.quiet or getattr(args, "yes", False) or not sys.stdin.isatty():
+        if args.quiet or not sys.stdin.isatty():
+            return default
+        if getattr(args, "yes", False) and not force_prompt:
             return default
         if context:
             print(f"\n[{label}]")
@@ -1302,7 +1305,7 @@ def main() -> int:
         print(f"Medeia API installed from: {api_dir}")
         return True
 
-    def _resolve_medeia_cli_source() -> tuple[str, str] | None:
+    def _resolve_medeia_cli_source(*, prompt: bool = True) -> tuple[str, str] | None:
         explicit = str(args.medeia_cli_repo or CLI_REPO_URL or "").strip()
         if explicit:
             expanded = Path(os.path.expandvars(os.path.expanduser(explicit)))
@@ -1319,7 +1322,7 @@ def main() -> int:
                 if _is_medeia_cli_dir(candidate):
                     return "local", str(candidate.resolve())
         try:
-            if sys.stdin.isatty() and not getattr(args, "yes", False) and not args.quiet:
+            if prompt and sys.stdin.isatty() and not getattr(args, "yes", False) and not args.quiet:
                 print("\n[Medeia CLI Frontend]")
                 print("Path or git URL to the Medeia-Macina-CLI frontend checkout (leave blank to use the default repo):")
                 answer = input("CLI frontend source: ").strip()
@@ -1335,17 +1338,20 @@ def main() -> int:
         return None
 
     def _prepare_medeia_cli_frontend() -> bool:
-        """Resolve and fetch the CLI checkout at its destination before any API venv work."""
+        """Ask for the CLI destination, then fetch only the CLI checkout there."""
         nonlocal installed_cli_dir
         if installed_cli_dir is not None and _is_medeia_cli_dir(installed_cli_dir):
             return True
-        source = _resolve_medeia_cli_source()
+        source = _resolve_medeia_cli_source(prompt=False)
         if source is None:
-            print(
-                "Error: CLI frontend source not found. Pass --medeia-cli-repo PATH_OR_URL or set MM_CLI_REPO.",
-                file=sys.stderr,
-            )
-            return False
+            if FALLBACK_CLI_REPO_URLS:
+                source = ("git", FALLBACK_CLI_REPO_URLS[0])
+            else:
+                print(
+                    "Error: CLI frontend source not found. Pass --medeia-cli-repo PATH_OR_URL or set MM_CLI_REPO.",
+                    file=sys.stderr,
+                )
+                return False
         kind, value = source
         # In standalone/piped mode default beside CWD (not CWD's parent).
         root_parent = repo_root.parent if repo_root else Path.cwd()
@@ -1356,10 +1362,12 @@ def main() -> int:
                 return False
         else:
             default_cli_dir = _resolve_dest_path(args.medeia_cli_dest, root_parent, "Medeia-Macina-CLI")
+        explicit_dest = bool(str(args.medeia_cli_dest or "").strip())
         cli_dir = _prompt_directory(
             "Medeia CLI Frontend",
             default_cli_dir,
             context="Choose where the Medeia CLI frontend should be installed.",
+            force_prompt=not explicit_dest,
         )
         if cli_dir is None:
             return False
@@ -1393,6 +1401,61 @@ def main() -> int:
             debug=args.debug,
         )
         print(f"CLI frontend installed from: {cli_dir}")
+        return True
+
+    def _install_standalone_cli() -> bool:
+        """Install CLI-only: its own checkout + venv, with API core package from pip/archive."""
+        nonlocal installed_cli_dir
+        cli_dir = installed_cli_dir
+        if cli_dir is None:
+            print("Error: CLI checkout was not prepared.", file=sys.stderr)
+            return False
+        cli_venv = cli_dir / ".venv"
+        venv_py = _venv_python_path(cli_venv)
+        try:
+            if venv_py is None:
+                print(f"Creating CLI virtual environment at {cli_venv}...")
+                run([sys.executable, "-m", "venv", str(cli_venv)], quiet=args.quiet and not args.debug, debug=args.debug)
+                venv_py = _venv_python_path(cli_venv)
+            if venv_py is None:
+                print(f"Error: could not create CLI virtual environment at {cli_venv}", file=sys.stderr)
+                return False
+            pip_probe = run([str(venv_py), "-m", "pip", "--version"], check=False, quiet=True)
+            if getattr(pip_probe, "returncode", 0) != 0:
+                run([str(venv_py), "-m", "ensurepip", "--upgrade"], quiet=args.quiet and not args.debug, debug=args.debug)
+            local_api = repo_root is not None and _is_valid_mm_repo(repo_root)
+            if local_api:
+                api_source = [str(repo_root.resolve())]
+                print(f"Installing API core package from local checkout {repo_root.resolve()}...")
+            else:
+                api_source = [API_SOURCE_ARCHIVE_URL]
+                print("Installing API core package required by the CLI...")
+            run(
+                [str(venv_py), "-m", "pip", "install", "--no-cache-dir", *api_source],
+                quiet=args.quiet and not args.debug,
+                debug=args.debug,
+            )
+            print(f"Installing CLI frontend from {cli_dir}...")
+            run(
+                [str(venv_py), "-m", "pip", "install", "--no-cache-dir", "-e", str(cli_dir)],
+                quiet=args.quiet and not args.debug,
+                debug=args.debug,
+            )
+        except Exception as exc:
+            print(f"Error installing CLI frontend: {exc}", file=sys.stderr)
+            return False
+        _write_launchers(cli_dir, api_root=cli_dir)
+        _install_user_shims(cli_dir, api_root=cli_dir)
+        if not args.quiet:
+            print()
+            print("Installation completed successfully.")
+            print("Frontend: cli")
+            print(f"CLI installed at: {cli_dir}")
+            print(f"Environment path: {cli_venv}")
+            print("Launch command from terminal: mm")
+            print("Inside the app: .config")
+            print("Start API: mm api --start (configure the API URL/token as needed; use --frontend api for a local API service)")
+            print()
         return True
 
     def _install_medeia_gui_frontend(frontend_mode: str) -> bool:
@@ -1449,9 +1512,9 @@ def main() -> int:
         print(f"Start GUI: cd \"{gui_dir}\" && npm run preview")
         return True
 
-    def _write_launchers(cli_dir: Optional[Path] = None) -> None:
+    def _write_launchers(cli_dir: Optional[Path] = None, api_root: Optional[Path] = None) -> None:
         cli_dir = (cli_dir or repo_root or Path.cwd()).resolve()
-        api_root = (repo_root or Path.cwd()).resolve()
+        api_root = (api_root or repo_root or Path.cwd()).resolve()
         launcher_dir = cli_dir / "scripts"
         launcher_dir.mkdir(parents=True, exist_ok=True)
         ps1 = launcher_dir / "mm.ps1"
@@ -1563,11 +1626,11 @@ exit $exitCode
         except Exception:
             pass
 
-    def _install_user_shims(cli_dir: Path) -> None:
+    def _install_user_shims(cli_dir: Path, api_root: Optional[Path] = None) -> None:
         try:
             home = Path.home()
             system = platform.system().lower()
-            api_root = (repo_root or Path.cwd()).resolve()
+            api_root = (api_root or repo_root or Path.cwd()).resolve()
             cli_dir = cli_dir.resolve()
 
             if system == "windows":
@@ -2809,12 +2872,14 @@ exit $exitCode
             print()
         return 0
 
-    # CLI-only: ask for the CLI checkout/destination first. The CLI needs the
-    # API core package in the same Python environment, so API repo/venv setup
-    # happens afterwards (in the normal installation flow).
+    # CLI-only: ask for the CLI destination first, then clone only the CLI
+    # checkout and create its own venv there. The core API package is installed
+    # into that venv (from the local checkout if present, otherwise the GitHub
+    # source archive), so no API repository clone/checkout is needed.
     if frontend_mode == "cli":
         if not _prepare_medeia_cli_frontend():
             return 1
+        return 0 if _install_standalone_cli() else 1
 
     if not is_in_repo:
         if not _ensure_repo_available():
