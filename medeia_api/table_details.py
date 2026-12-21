@@ -130,7 +130,7 @@ def _details_from_metadata(meta: Dict[str, Any], title: str = "Item Details") ->
             "tags": bool(profile.get("tags", True)),
             "urls": bool(profile.get("urls")),
             "title": bool(profile.get("tags", True)),
-            "delete_file": bool(local_file_path),
+            "delete_file": bool(local_file_path) or bool(profile.get("delete_file")),
             "delete_item": bool(profile.get("delete")) and bool(plugin_name) and bool(meta.get("Hash") or meta.get("hash") or meta.get("hash_hex")),
             "delete_plugin": plugin_name if profile.get("delete") else "",
             "file_path": local_file_path,

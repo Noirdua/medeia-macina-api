@@ -76,9 +76,23 @@ def _plugin_dir_for_name(name: str) -> Optional[Path]:
     target = str(name or "").strip().lower()
     if not target:
         return None
+    try:
+        from PluginCore.source import install_plugins_dir
+
+        install_root = install_plugins_dir().resolve()
+    except Exception:
+        install_root = None
     for entry_name, path in iter_plugin_entries():
-        if str(entry_name or "").strip().lower() == target:
-            return path
+        if str(entry_name or "").strip().lower() != target:
+            continue
+        try:
+            resolved = path.resolve()
+        except Exception:
+            continue
+        if install_root is not None and resolved.parent != install_root:
+            # Never delete the sibling plugin source checkout.
+            continue
+        return resolved
     return None
 
 
@@ -133,13 +147,23 @@ def uninstall_plugins(
             if path is not None and path.exists():
                 try:
                     if path.is_file():
-                        path.unlink()
-                    else:
-                        import shutil
+                        import os
+                        import stat
 
-                        shutil.rmtree(path)
-                    files_removed = True
+                        try:
+                            path.unlink()
+                        except PermissionError:
+                            os.chmod(path, stat.S_IWRITE)
+                            path.unlink()
+                    else:
+                        from PluginCore.source import _rmtree
+
+                        _rmtree(path)
+                    files_removed = not path.exists()
+                    if not files_removed:
+                        file_detail = f"could not delete {path}"
                 except Exception as exc:
+                    files_removed = not path.exists()
                     file_detail = f"could not delete {path}: {exc}"
         if not keys and not files_removed:
             results.append(

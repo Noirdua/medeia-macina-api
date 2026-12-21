@@ -642,7 +642,7 @@ def _decode_config_scalar(value: Any) -> Any:
     return value
 
 
-def _plugin_settings_from_document(plugin: str, document: Any) -> Dict[str, Any]:
+def _plugin_settings_from_document(plugin: str, document: Any, instance: str = "default") -> Dict[str, Any]:
     if isinstance(document, str):
         try:
             document = json.loads(document)
@@ -650,6 +650,13 @@ def _plugin_settings_from_document(plugin: str, document: Any) -> Dict[str, Any]
             return {}
     if not isinstance(document, dict):
         return {}
+    file_secrets: Dict[str, str] = {}
+    try:
+        from SYS.plugin_secrets import load_plugin_secrets
+
+        file_secrets = load_plugin_secrets(plugin, instance)
+    except Exception:
+        file_secrets = {}
     settings: Dict[str, Any] = {}
     for key, value in document.items():
         key_text = str(key)
@@ -658,6 +665,9 @@ def _plugin_settings_from_document(plugin: str, document: Any) -> Dict[str, Any]
             from SYS.config_crypto import decrypt_config_value, is_secret_key
 
             secret = bool(is_secret_key(plugin, key_text))
+            if secret and key_text in file_secrets:
+                settings[key_text] = file_secrets[key_text]
+                continue
             if isinstance(value, str):
                 value = decrypt_config_value(value, "plugin", plugin, key_text)
         except Exception:
@@ -667,6 +677,8 @@ def _plugin_settings_from_document(plugin: str, document: Any) -> Dict[str, Any]
         elif isinstance(value, str) and secret and value[:1] in "{[\"":
             value = _decode_config_scalar(value)
         settings[key_text] = value
+    for key, value in file_secrets.items():
+        settings[key] = value
     return settings
 
 
@@ -695,7 +707,7 @@ def read_config_documents(conn) -> Dict[str, Any]:
         if not plugin_name:
             continue
         grouped.setdefault(plugin_name, {})[instance_name] = _plugin_settings_from_document(
-            plugin_name, document
+            plugin_name, document, instance_name
         )
     multi_names: set[str] = set()
     try:
@@ -736,6 +748,12 @@ def write_config_documents(conn, config: Dict[str, Any]) -> int:
         and value is not None
     }
     plugin_rows: List[tuple] = []
+    secrets_to_write: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    try:
+        from SYS.plugin_secrets import plugin_dir_for, save_plugin_secrets
+    except Exception:
+        plugin_dir_for = None  # type: ignore
+        save_plugin_secrets = None  # type: ignore
     plugins = config.get("plugin") if isinstance(config.get("plugin"), dict) else {}
     multi_names = {str(name).strip().lower() for name in _multi_instance_plugin_names()}
     for subtype, instances in plugins.items():
@@ -745,6 +763,9 @@ def write_config_documents(conn, config: Dict[str, Any]) -> int:
         if not plugin_name:
             continue
         force_multi = plugin_name.lower() in multi_names
+        has_plugin_dir = bool(plugin_dir_for is not None and plugin_dir_for(plugin_name) is not None)
+        if has_plugin_dir:
+            secrets_to_write.setdefault(plugin_name, {})
         write_block = instances
         if force_multi:
             write_block = normalize_multi_instance_plugin_block(plugin_name, instances)
@@ -763,9 +784,15 @@ def write_config_documents(conn, config: Dict[str, Any]) -> int:
                 secret = is_secret_key
             except Exception:
                 secret = None
+            inst_key = str(instance_name or "default")
             for key, value in settings.items():
                 key_text = str(key)
-                if secret is not None and secret(plugin_name, key_text) and encrypt_config_value is not None:
+                is_secret = bool(secret is not None and secret(plugin_name, key_text))
+                if is_secret and has_plugin_dir:
+                    if value not in (None, ""):
+                        secrets_to_write.setdefault(plugin_name, {}).setdefault(inst_key, {})[key_text] = value
+                    continue
+                if is_secret and encrypt_config_value is not None:
                     stored[key_text] = encrypt_config_value(
                         config, "plugin", plugin_name, key_text, value
                     )
@@ -774,6 +801,10 @@ def write_config_documents(conn, config: Dict[str, Any]) -> int:
             plugin_rows.append(
                 (plugin_name, str(instance_name), json.dumps(stored, ensure_ascii=False))
             )
+
+    if save_plugin_secrets is not None:
+        for plugin_name, instances_secrets in secrets_to_write.items():
+            save_plugin_secrets(plugin_name, instances_secrets)
 
     conn.execute("DELETE FROM config_global")
     conn.execute("DELETE FROM config_plugin")

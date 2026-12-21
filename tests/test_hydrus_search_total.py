@@ -75,3 +75,29 @@ def test_store_backend_last_search_total_is_context_local():
     obj = HydrusStoreOperations.__new__(HydrusStoreOperations)
     obj._last_search_total = 13
     assert obj._last_search_total == 13
+
+
+def test_extract_query_arguments_preserves_predicate_commas_and_spaces():
+    provider = HydrusNetwork(config={})
+    text, filters = provider.extract_query_arguments(
+        "!artist:elliott smith,title:baby britain,instance:rpi"
+    )
+    assert text == "!artist:elliott smith, title:baby britain"
+    assert filters == {"instance": "rpi", "store": "rpi"}
+
+
+def test_title_substring_and_exclusion_query_expansion():
+    from plugins.hydrusnetwork.store_backend import (
+        _build_structured_search_tags,
+        _expand_title_substring_tags,
+        _extract_query_excludes,
+    )
+
+    remaining, excludes = _extract_query_excludes(
+        "!artist:elliott smith,title:baby britain"
+    )
+    assert excludes == ["artist:elliott smith"]
+    tags = _expand_title_substring_tags(_build_structured_search_tags(remaining))
+    assert tags == ["title:*baby britain*"]
+    # Explicit wildcards are preserved.
+    assert _expand_title_substring_tags(["title:baby*"]) == ["title:baby*"]

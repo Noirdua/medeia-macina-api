@@ -521,6 +521,15 @@ def _run(result: Any, args: Sequence[str], config: Dict[str, Any]) -> int:
         log("Requires at least one tag argument")
         return 1
 
+    # Allow direct file-targeted deletes without piped input:
+    #   metadata -delete -instance rpi -query hash:<sha256> "tag1,tag2"
+    if not items_to_process and override_hash and override_store:
+        items_to_process = [{
+            "hash": normalize_hash(override_hash),
+            "store": override_store,
+            "tag": [],
+        }]
+
     # Process each item
     success_count = 0
     stage_ctx = ctx.get_stage_context()

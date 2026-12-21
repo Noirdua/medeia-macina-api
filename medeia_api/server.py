@@ -40,6 +40,7 @@ from .config_api import (
     _schema_field_is_secret,
     _test_api_plugin_config,
     available_plugin_catalog,
+    plugin_auth_action,
     plugin_config_catalog,
     plugin_install_status,
     plugin_tools_catalog,
@@ -49,6 +50,7 @@ from .config_api import (
     save_plugin_source,
     start_plugin_install,
     test_plugin_config,
+    uninstall_plugins_action,
     update_api_token,
     upload_target_fields,
 )
@@ -844,6 +846,18 @@ def _plugin_query_fields(name: str, config: Dict[str, Any]) -> List[Dict[str, An
         mapping = plugin_query_field_map(name, config) or {}
     except Exception:
         return []
+    try:
+        from PluginCore.registry import REGISTRY
+        info = REGISTRY.get(str(name or "").strip().lower())
+        allowed = getattr(info.plugin_class, "SEARCH_QUERY_FIELD_KEYS", None) if info is not None else None
+        if allowed is not None:
+            allowed_set = {str(key).strip().lower() for key in allowed}
+            mapping = {
+                key: value for key, value in mapping.items()
+                if str(key).strip().lower() in allowed_set
+            }
+    except Exception:
+        pass
     fields = []
     for key, choices in sorted(mapping.items(), key=lambda item: str(item[0]).lower()):
         if not isinstance(choices, (list, tuple)):
@@ -869,6 +883,13 @@ def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             continue
         seen.add(name)
         cls = info.plugin_class
+        configured = False
+        try:
+            plugin_obj = cls(config)
+            validate_fn = getattr(plugin_obj, "validate", None)
+            configured = bool(validate_fn()) if callable(validate_fn) else True
+        except Exception:
+            configured = False
         plugins.append({
             "name": name,
             "label": str(getattr(cls, "PLUGIN_DESCRIPTION", "") or name),
@@ -877,6 +898,8 @@ def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             "query_fields": _plugin_query_fields(name, config),
             "supports_tags": bool(_plugin_profile(name).get("tags")),
             "supports_upload": "add-file" in set(getattr(info, "supported_cmdlets", []) or []),
+            "supports_search": "search-file" in set(getattr(info, "supported_cmdlets", []) or []),
+            "configured": configured,
         })
     plugins.sort(key=lambda item: item["name"])
     commands: List[Dict[str, Any]] = []
@@ -2312,9 +2335,12 @@ def _prune_shared_result_rows(removed: set[tuple[str, str]]) -> Optional[Dict[st
                     if payload is None and idx < len(candidate_items):
                         payload = candidate_items[idx]
                     identity = _prune_payload_identity(payload)
-                    if identity is not None and identity in normalized:
-                        changed = True
-                        continue
+                    if identity is not None:
+                        id_hash, id_instance = identity
+                        bare_instance = id_instance.split(":", 1)[1] if ":" in id_instance else id_instance
+                        if (id_hash, id_instance) in normalized or (id_hash, bare_instance) in normalized:
+                            changed = True
+                            continue
                     new_rows.append(row)
                     if idx < len(candidate_items):
                         new_items.append(candidate_items[idx])
@@ -2324,6 +2350,17 @@ def _prune_shared_result_rows(removed: set[tuple[str, str]]) -> Optional[Dict[st
                         state.display_table = None
                         state.display_subject = None
                     return None
+                removed_count = max(0, len(rows_list) - len(new_rows))
+                try:
+                    get_meta = getattr(table, "get_table_metadata", None)
+                    set_meta = getattr(table, "set_table_metadata", None)
+                    if callable(get_meta) and callable(set_meta):
+                        meta = get_meta()
+                        if isinstance(meta, dict) and isinstance(meta.get("total_results"), (int, float)):
+                            meta["total_results"] = max(0, int(meta["total_results"]) - removed_count)
+                            set_meta(meta)
+                except Exception:
+                    pass
                 table.rows = new_rows
                 state.last_result_table = table
                 state.last_result_items = new_items
@@ -2708,6 +2745,22 @@ def select_row(index: int) -> Dict[str, Any]:
             raise ValueError("That row has no follow-up action.")
 
 
+def history_status() -> Dict[str, Any]:
+    try:
+        with _JOB_RUN_LOCK:
+            with _pipeline_context():
+                from SYS import pipeline_state as psm
+
+                state = psm._get_pipeline_state()
+                return {
+                    "ok": True,
+                    "can_go_previous": bool(state.result_table_history),
+                    "can_go_next": bool(state.result_table_forward),
+                }
+    except Exception:
+        return {"ok": True, "can_go_previous": False, "can_go_next": False}
+
+
 def _refresh_handler_settings() -> Dict[str, Any]:
     settings = read_settings()
     Handler.settings = settings
@@ -2875,6 +2928,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, plugin_install_status())
             return
+        if path == "/history/status":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._send(200, history_status())
+            return
         if path == "/tools":
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Bad token"})
@@ -2903,6 +2962,52 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, {"ok": False, "error": "File not found or outside allowed media folders."})
                 return
             self._send_file(target)
+            return
+        if path == "/reader/file":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            from urllib.parse import parse_qs
+            from .reader_files import (
+                book_mime_for_name,
+                fetch_remote_book,
+                is_book_filename,
+            )
+
+            params = parse_qs(parsed_url.query)
+            raw_path = str((params.get("path") or [""])[0]).strip()
+            raw_url = str((params.get("url") or [""])[0]).strip()
+            filename_param = str((params.get("filename") or [""])[0]).strip()
+            instance_param = str((params.get("instance") or [""])[0]).strip()
+            if raw_path:
+                target = resolve_view_file(raw_path)
+                if target is None:
+                    self._send(404, {"ok": False, "error": "File not found or outside allowed media folders."})
+                    return
+                if not is_book_filename(filename_param or target.name):
+                    self._send(400, {"ok": False, "error": "Not a supported ebook file."})
+                    return
+                self._send_file(target)
+                return
+            if raw_url:
+                try:
+                    data, content_type, filename = fetch_remote_book(
+                        raw_url,
+                        instance=instance_param,
+                        filename_hint=filename_param,
+                    )
+                except ValueError as exc:
+                    self._send(400, {"ok": False, "error": str(exc)})
+                    return
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Type", content_type or book_mime_for_name(filename))
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Disposition", f'inline; filename="{filename}"')
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            self._send(400, {"ok": False, "error": "Reader request needs a path or url."})
             return
         if path != "/status":
             self._send(404, {"ok": False, "error": "Not found"})
@@ -2943,7 +3048,9 @@ class Handler(BaseHTTPRequestHandler):
             "/plugins/source",
             "/plugins/available",
             "/plugins/install",
+            "/plugins/uninstall",
             "/plugins/test",
+            "/plugins/auth",
             "/tools/run",
             "/file/delete",
             "/item/delete",
@@ -2996,8 +3103,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/plugins/install":
                 self._send(200, start_plugin_install(body))
                 return
+            if path == "/plugins/uninstall":
+                self._send(200, uninstall_plugins_action(body))
+                return
             if path == "/plugins/test":
                 self._send(200, test_plugin_config(body))
+                return
+            if path == "/plugins/auth":
+                self._send(200, plugin_auth_action(body))
                 return
             if path == "/tools/run":
                 self._send(200, run_plugin_tool(body))
@@ -3040,14 +3153,45 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/file/delete":
                 raw_path = str(body.get("path") or "").strip()
-                target = resolve_view_file(raw_path)
-                if target is None:
-                    raise ValueError("File not found or outside allowed media folders.")
-                try:
-                    target.unlink()
-                except Exception as exc:
-                    raise ValueError(f"Could not delete file: {exc}")
-                self._send(200, {"ok": True, "deleted": str(target)})
+                remote_delete = raw_path.lower().startswith(("scp://", "sftp://"))
+                instance = str(body.get("instance") or "").strip()
+                file_hash = str(body.get("hash") or body.get("file_hash") or "").strip().lower()
+                if remote_delete:
+                    from SYS.config import load_config
+                    from PluginCore.registry import get_plugin
+
+                    plugin = get_plugin("scp", load_config())
+                    deleter = getattr(plugin, "delete_file", None)
+                    if not callable(deleter):
+                        raise ValueError("SCP deletion is unavailable.")
+                    if not bool(deleter(raw_path, instance=instance or None)):
+                        raise ValueError("Could not delete remote SCP file.")
+                    deleted_value = raw_path
+                else:
+                    target = resolve_view_file(raw_path)
+                    if target is None:
+                        raise ValueError("File not found or outside allowed media folders.")
+                    try:
+                        target.unlink()
+                    except Exception as exc:
+                        raise ValueError(f"Could not delete file: {exc}")
+                    deleted_value = str(target)
+                message = f"Deleted remote file: {deleted_value}" if remote_delete else f"Deleted file: {deleted_value}"
+                response: Dict[str, Any] = {
+                    "ok": True,
+                    "deleted": deleted_value,
+                    "remote": remote_delete,
+                    "message": message,
+                }
+                if file_hash and instance:
+                    table_payload = _prune_shared_result_rows({(file_hash, instance)})
+                    if table_payload is not None:
+                        response.update(table_payload)
+                        response["ok"] = True
+                        response["deleted"] = deleted_value
+                        response["remote"] = remote_delete
+                        response["message"] = message
+                self._send(200, response)
                 return
             if path == "/item/delete":
                 plugin_name = str(body.get("plugin") or "hydrusnetwork").strip()

@@ -1488,7 +1488,13 @@ def parse_tag_arguments(arguments: Sequence[str]) -> List[str]:
             text = token.strip()
             if not text:
                 continue
-            pipe_expanded = _expand_pipe_namespace(text)
+            # Pipe namespace shorthand only applies when the first segment
+            # declares a namespace, e.g. artist:A|B. Freeform tags containing a
+            # literal pipe (such as OCR tags like ocr|<poly>...) stay intact.
+            if "|" in text and ":" in text.split("|", 1)[0]:
+                pipe_expanded = _expand_pipe_namespace(text)
+            else:
+                pipe_expanded = [text]
             for entry in pipe_expanded:
                 candidate = entry.strip()
                 if not candidate:

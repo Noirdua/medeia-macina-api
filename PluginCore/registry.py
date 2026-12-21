@@ -178,6 +178,11 @@ class PluginInfo:
         )
 
     @property
+    def is_internal(self) -> bool:
+        """True for special-case internal plugins hidden from plugin listings."""
+        return bool(getattr(self.plugin_class, "PLUGIN_INTERNAL", False))
+
+    @property
     def is_multi_instance(self) -> bool:
         """True if the plugin declares MULTI_INSTANCE = True."""
         return bool(getattr(self.plugin_class, "MULTI_INSTANCE", False))
@@ -204,6 +209,8 @@ class PluginRegistry:
         self._builtin_package_dirs: Tuple[Path, ...] = ()
         self._discovered = False
         self._external_dirs_scanned = False
+        self._internal_loaded = False
+        self._uninstalled_classes: set[type] = set()
 
     def _ensure_builtin_package_dirs(self) -> None:
         if self._builtin_package_dirs or not self.package_name:
@@ -277,6 +284,8 @@ class PluginRegistry:
         replace: bool = False,
     ) -> PluginInfo:
         """Register a plugin class with canonical and alias names."""
+        if plugin_class in self._uninstalled_classes:
+            raise ValueError("Plugin has been uninstalled")
         candidates = self._candidate_names(plugin_class, override_name)
         if not candidates:
             raise ValueError("plugin name candidates are required")
@@ -317,6 +326,51 @@ class PluginRegistry:
         for lookup in (canonical,) + tuple(alias_names):
             self._lookup[lookup] = info
         return info
+
+    def unregister(self, name: str) -> bool:
+        """Remove an installed plugin from the in-memory registry."""
+        self.discover()
+        normalized = self._normalize(name)
+        info = self._lookup.get(normalized) or self._infos.get(normalized)
+        if info is None:
+            return False
+        cls = info.plugin_class
+        try:
+            self._uninstalled_classes.add(cls)
+        except Exception:
+            pass
+        canonical = str(getattr(info, "canonical_name", "") or "").strip().lower()
+        for key, value in list(self._lookup.items()):
+            if value is info:
+                self._lookup.pop(key, None)
+        for key, value in list(self._infos.items()):
+            if value is info or str(key).lower() == canonical:
+                self._infos.pop(key, None)
+        module_name = str(getattr(cls, "__module__", "") or "")
+        if module_name:
+            self._modules.discard(module_name)
+            try:
+                self._external_modules.discard(module_name)
+            except Exception:
+                pass
+        for mod in list(sys.modules):
+            if module_name and (mod == module_name or mod.startswith(module_name + ".")):
+                sys.modules.pop(mod, None)
+        try:
+            clear_plugin_cache()
+        except Exception:
+            pass
+        try:
+            from PluginCore.backend_registry import clear_registry_cache
+            clear_registry_cache()
+        except Exception:
+            pass
+        try:
+            from SYS.cli_completer import clear_completer_plugin_caches
+            clear_completer_plugin_caches()
+        except Exception:
+            pass
+        return True
 
     def _register_module(self, module: ModuleType, *, replace: bool = False) -> None:
         module_name = getattr(module, "__name__", "")
@@ -388,12 +442,23 @@ class PluginRegistry:
                     except ValueError:
                         pass
 
+    def _register_internal_plugins(self) -> None:
+        if self._internal_loaded:
+            return
+        self._internal_loaded = True
+        try:
+            from SYS import help_plugin
+            self._register_module(help_plugin)
+        except Exception as exc:
+            log(f"[plugin] Failed to register internal plugins: {exc}", file=sys.stderr)
+
     def discover(self) -> None:
         """Import and register plugins from the package."""
 
         if self._discovered or not self.package_name:
             return
         self._discovered = True
+        self._register_internal_plugins()
 
         try:
             package = importlib.import_module(self.package_name)
@@ -462,6 +527,7 @@ class PluginRegistry:
             return None
 
         normalized = self._normalize(name)
+        self._register_internal_plugins()
         info = self._lookup.get(normalized)
         if info is not None:
             return info
@@ -479,9 +545,12 @@ class PluginRegistry:
         self.discover()
         return self._lookup.get(normalized)
 
-    def iter_plugins(self) -> Iterable[PluginInfo]:
+    def iter_plugins(self, *, include_internal: bool = False) -> Iterable[PluginInfo]:
         self.discover()
-        return tuple(self._infos.values())
+        return tuple(
+            info for info in self._infos.values()
+            if include_internal or not info.is_internal
+        )
 
     def has_name(self, name: str) -> bool:
         return self.get(name) is not None
@@ -492,7 +561,7 @@ class PluginRegistry:
         target = str(cmdlet_name or "").strip().lower()
         return [
             info for info in self._infos.values()
-            if target in info.supported_cmdlets
+            if target in info.supported_cmdlets and not info.is_internal
         ]
 
     def list_storage_plugin_instances(
@@ -745,6 +814,15 @@ def refresh_local_plugin(name: str) -> bool:
     REGISTRY._register_module(module, replace=True)
     clear_plugin_cache()
     return True
+
+
+def unregister_plugin(name: str) -> bool:
+    """Unregister an installed plugin after its files/config were removed."""
+    try:
+        REGISTRY.discover()
+        return REGISTRY.unregister(name)
+    except Exception:
+        return False
 
 
 def get_plugin(name: str, config: Optional[Dict[str, Any]] = None) -> Optional[Plugin]:
@@ -1198,4 +1276,5 @@ __all__ = [
     "is_known_plugin_name",
     "clear_plugin_cache",
     "refresh_discovered_plugins",
+    "unregister_plugin",
 ]

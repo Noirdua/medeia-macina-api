@@ -37,18 +37,21 @@ def _plugin_profile(name: str) -> Dict[str, Any]:
     if cached is not None:
         return cached
     try:
-        from PluginCore.registry import get_plugin
+        from PluginCore.registry import get_plugin, get_plugin_capabilities
         from SYS.config import load_config
 
-        plugin = get_plugin(name, load_config())
+        cfg = load_config()
+        plugin = get_plugin(name, cfg)
         profile = getattr(plugin, "api_profile", None)
         data = profile() if callable(profile) else None
+        caps = get_plugin_capabilities(name, cfg)
         if isinstance(data, dict):
             result = {
                 "select": str(data.get("select") or "command"),
                 "tags": bool(data.get("tags")),
                 "urls": bool(data.get("urls") or getattr(plugin, "supports_url_association", False)),
                 "delete": bool(data.get("delete") or getattr(plugin, "delete_hash", None)),
+                "delete_file": bool(caps.get("supports_delete_file")),
             }
             _PROFILE_CACHE[name] = result
             return result

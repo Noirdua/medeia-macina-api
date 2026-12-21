@@ -196,6 +196,10 @@ class Plugin(ABC):
     PLUGIN_SYSTEM_REQUIRES: Sequence[str] = ()
     PLUGIN_DEPENDS: Sequence[str] = ()
     PLUGIN_ALIASES: Sequence[str] = ()
+    # Internal/special-case plugins stay resolvable by explicit name but are hidden from plugin listings.
+    PLUGIN_INTERNAL: bool = False
+    # Optional plugin-specific session verification UI kind (e.g. "telegram").
+    PLUGIN_AUTH_KIND: str = ""
 
     # Optional plugin-driven defaults for what to do when a user selects @N from a
     # plugin table. The CLI uses this to auto-insert stages (e.g. download-file)
@@ -238,6 +242,10 @@ class Plugin(ABC):
     # Lines shown in `.config` when this plugin's section is open.
     # String or sequence of strings. Example: ("Get an API key at https://example.com/api",)
     CONFIG_HELP: Sequence[str] | str = ()
+
+    # Optional allow-list of inline query field keys shown in search UIs.
+    # None = show all plugin query fields; empty tuple = no search fields.
+    SEARCH_QUERY_FIELD_KEYS: Optional[Sequence[str]] = None
 
     # Extra destination fields shown for upload-capable plugins (e.g. Matrix room).
     UPLOAD_TARGET_FIELDS: Sequence[Dict[str, Any]] = ()

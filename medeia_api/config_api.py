@@ -148,12 +148,21 @@ def _plugin_config_entry(info: Any, config: Dict[str, Any]) -> Optional[Dict[str
     label = name
     helper = ""
     description = str(getattr(info.plugin_class, "PLUGIN_DESCRIPTION", "") or "")
+    auth_info: Optional[Dict[str, Any]] = None
     try:
         plugin_obj = info.plugin_class(config)
         label = str(getattr(plugin_obj, "label", label) or label)
         helper_fn = getattr(plugin_obj, "config_helper_text", None)
         if callable(helper_fn):
             helper = str(helper_fn() or "")
+        status_fn = getattr(plugin_obj, "session_status", None)
+        if callable(status_fn):
+            auth_status = status_fn()
+            if isinstance(auth_status, dict):
+                auth_info = {
+                    "kind": str(getattr(info.plugin_class, "PLUGIN_AUTH_KIND", "") or "generic"),
+                    "status": auth_status,
+                }
     except Exception:
         pass
 
@@ -198,6 +207,7 @@ def _plugin_config_entry(info: Any, config: Dict[str, Any]) -> Optional[Dict[str
             "schema": schema,
             "instances": instances,
             "config_key": str(block_key or ""),
+            "auth": auth_info,
         }
     values, secret_set = values_from(raw_block)
     return {
@@ -210,6 +220,7 @@ def _plugin_config_entry(info: Any, config: Dict[str, Any]) -> Optional[Dict[str
         "values": values,
         "secret_set": secret_set,
         "config_key": str(block_key or ""),
+        "auth": auth_info,
     }
 
 
@@ -910,3 +921,185 @@ def upload_target_fields(plugin_name: str, instance_name: str = "") -> Dict[str,
         except Exception:
             pass
     return {"ok": True, "plugin": name, "instance": instance, "fields": fields}
+
+
+def _plugin_config_with_value_overrides(
+    info: Any,
+    schema: List[Dict[str, Any]],
+    config: Dict[str, Any],
+    instance: Optional[str],
+    values: Dict[str, Any],
+) -> Dict[str, Any]:
+    import copy
+    from SYS.config import normalize_multi_instance_plugin_block
+
+    cfg = copy.deepcopy(config)
+    plugin_section = cfg.setdefault("plugin", {})
+    block_key, raw_block = _plugin_config_block(plugin_section, _plugin_config_names(info))
+    block_key = block_key or str(info.canonical_name).lower()
+    raw_block = dict(raw_block) if isinstance(raw_block, dict) else {}
+    schema_by_key = {str(field.get("key") or "").strip().lower(): field for field in schema}
+    multi = bool(getattr(info, "is_multi_instance", False))
+    if multi:
+        schema_keys = set(schema_by_key)
+        normalized = normalize_multi_instance_plugin_block(info.canonical_name, raw_block, schema_keys=schema_keys)
+        target_name = str(instance or "").strip() or next(iter(normalized.keys()), "")
+        target = dict(normalized.get(target_name) or {})
+    else:
+        normalized = None
+        target_name = ""
+        target = raw_block
+    for raw_key, raw_value in (values or {}).items():
+        field = schema_by_key.get(str(raw_key or "").strip().lower())
+        if not field:
+            continue
+        key = str(field.get("key") or "")
+        if _schema_field_is_secret(field):
+            if raw_value is None or str(raw_value) == "":
+                continue
+            _config_case_set(target, key, str(raw_value))
+            continue
+        kind = str(field.get("type") or "text").strip().lower()
+        if kind == "boolean":
+            if isinstance(raw_value, bool):
+                parsed: Any = raw_value
+            else:
+                parsed = str(raw_value or "").strip().lower() in {"1", "true", "yes", "on"}
+        elif kind in {"integer", "int"}:
+            try:
+                parsed = int(raw_value) if raw_value not in (None, "") else field.get("default", "")
+            except (TypeError, ValueError):
+                parsed = raw_value
+        elif kind == "float":
+            try:
+                parsed = float(raw_value) if raw_value not in (None, "") else ""
+            except (TypeError, ValueError):
+                parsed = raw_value
+        else:
+            parsed = "" if raw_value is None else str(raw_value)
+        _config_case_set(target, key, parsed)
+    if multi:
+        if target_name:
+            normalized[target_name] = target
+        plugin_section[block_key] = normalized or {}
+    else:
+        plugin_section[block_key] = target
+    return cfg
+
+
+def plugin_auth_action(body: Dict[str, Any]) -> Dict[str, Any]:
+    from PluginCore.registry import REGISTRY
+    from SYS.config import load_config
+    from SYS.plugin_config import get_plugin_schema
+
+    body = body if isinstance(body, dict) else {}
+    plugin_name = str(body.get("plugin") or "").strip()
+    action = str(body.get("action") or "status").strip().lower()
+    if not plugin_name:
+        raise ValueError("Plugin name is required.")
+    info = REGISTRY.get(plugin_name)
+    if info is None:
+        raise ValueError(f"Unknown plugin: {plugin_name}")
+    instance = str(body.get("instance") or "").strip() or None
+    values = body.get("values") if isinstance(body.get("values"), dict) else {}
+    schema = _json_schema(get_plugin_schema(info.canonical_name))
+    cfg = load_config()
+    if values:
+        cfg = _plugin_config_with_value_overrides(info, schema, cfg, instance, values)
+    plugin_obj = info.plugin_class(cfg)
+    if not callable(getattr(plugin_obj, "session_status", None)):
+        raise ValueError(f"{info.canonical_name} does not support session verification.")
+    try:
+        if action == "status":
+            result = plugin_obj.session_status()
+        elif action == "start_phone":
+            phone = str(body.get("phone") or "").strip()
+            result = plugin_obj.start_phone_login(phone, force_sms=bool(body.get("force_sms")))
+        elif action == "verify_phone":
+            result = plugin_obj.verify_phone_login(
+                str(body.get("code") or ""),
+                password=str(body.get("password") or ""),
+            )
+        elif action == "login_bot":
+            result = plugin_obj.login_with_bot_token(str(body.get("bot_token") or ""))
+        elif action == "logout":
+            result = plugin_obj.logout_session()
+        else:
+            raise ValueError(f"Unknown session action: {action}")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(str(exc)) from exc
+    if not isinstance(result, dict):
+        result = {"detail": str(result or "")}
+    result.setdefault("ok", True)
+    result.setdefault("plugin", str(info.canonical_name or plugin_name))
+    result.setdefault("action", action)
+    try:
+        result.setdefault("auth", plugin_obj.session_status())
+    except Exception:
+        pass
+    return result
+
+
+def uninstall_plugins_action(body: Dict[str, Any]) -> Dict[str, Any]:
+    from PluginCore.lifecycle import uninstall_plugins
+    from PluginCore.registry import unregister_plugin
+    from SYS.config import load_config
+
+    body = body if isinstance(body, dict) else {}
+    raw_names = body.get("names")
+    if isinstance(raw_names, str):
+        raw_names = [raw_names]
+    names: List[str] = []
+    seen: set[str] = set()
+    for item in raw_names if isinstance(raw_names, (list, tuple)) else []:
+        name = str(item or "").strip()
+        key = name.lower()
+        if not name or key in seen:
+            continue
+        if key in {"api", "help"}:
+            raise ValueError(f"Plugin '{name}' cannot be uninstalled.")
+        seen.add(key)
+        names.append(name)
+    if not names:
+        raise ValueError("Choose a plugin to uninstall.")
+
+    from PluginCore.registry import REGISTRY
+
+    registered_names: Dict[str, bool] = {}
+    for name in names:
+        try:
+            registered_names[name] = REGISTRY.get(name) is not None
+        except Exception:
+            registered_names[name] = False
+    config = load_config()
+    results = uninstall_plugins(config, names, delete_files=True)
+    normalized_results: List[Dict[str, Any]] = []
+    removed_any = False
+    for row in results:
+        name = str(row.get("name") or "")
+        files_removed = bool(row.get("files"))
+        config_removed = bool(row.get("config"))
+        was_registered = bool(registered_names.get(name)) or bool(registered_names.get(name.lower()))
+        removed_plugin = files_removed or config_removed or was_registered
+        if removed_plugin:
+            unregister_plugin(name)
+            removed_any = True
+        detail = str(row.get("detail") or "")
+        if removed_plugin and not files_removed and not config_removed:
+            detail = "removed from running registry (files already absent)"
+        elif not removed_plugin:
+            detail = detail or "Plugin is not installed."
+        normalized_results.append({
+            "name": name,
+            "ok": bool(removed_plugin),
+            "files": files_removed,
+            "config": config_removed,
+            "status": "uninstalled" if removed_plugin else "missing",
+            "detail": detail,
+        })
+    if not removed_any:
+        detail = normalized_results[0]["detail"] if normalized_results else "Plugin is not installed."
+        raise ValueError(detail or "Plugin is not installed.")
+    return {"ok": True, "results": normalized_results}

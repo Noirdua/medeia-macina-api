@@ -700,7 +700,11 @@ class search_file(Cmdlet):
         providers_map = list_plugins_for_cmdlet("search-file", config)
         provider = get_plugin_for_cmdlet(plugin_name, "search-file", config)
         resolved_plugin_name = str(getattr(provider, "name", "") or plugin_name).strip().lower()
-        if not provider or not providers_map.get(resolved_plugin_name, False):
+        internal_provider = bool(
+            provider is not None
+            and getattr(type(provider), "PLUGIN_INTERNAL", False)
+        )
+        if not provider or (not providers_map.get(resolved_plugin_name, False) and not internal_provider):
             if progress:
                 try:
                     progress.stop()

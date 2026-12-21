@@ -978,6 +978,10 @@ class PageSession:
         }
         self._client = httpx.Client(follow_redirects=True, timeout=30.0)
 
+    @property
+    def cookies(self):
+        return self._client.cookies
+
     def close(self) -> None:
         self._client.close()
 
