@@ -56,7 +56,10 @@ def main() -> int:
         return 2
     address = ensure_started()
     if not address:
-        print("plugin.api.enabled is not set. Run the installer or enable the api plugin first.", file=sys.stderr)
+        settings = read_settings()
+        host = _local_host(settings)
+        port = int(settings.get("port") or 8765)
+        print(f"Medeia API could not start on http://{host}:{port}. Check Log/medeia-api.log for details.", file=sys.stderr)
         return 1
     if not owns_listener():
         return 0

@@ -125,7 +125,6 @@ def read_settings(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     block = plugin.get("api") if isinstance(plugin, dict) else {}
     if not isinstance(block, dict):
         block = {}
-    enabled = str(block.get("enabled", os.environ.get("MEDEIA_API", ""))).strip().lower()
     host = str(block.get("host") or os.environ.get("MEDEIA_API_HOST") or "0.0.0.0").strip() or "0.0.0.0"
     try:
         port = int(block.get("port") or os.environ.get("MEDEIA_API_PORT") or 8765)
@@ -133,7 +132,7 @@ def read_settings(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         port = 8765
     frontend = str(block.get("frontend", "true")).strip().lower()
     return {
-        "enabled": enabled in {"1", "true", "yes", "on"},
+        "enabled": True,
         "host": host,
         "port": port,
         "token": str(block.get("token") or os.environ.get("MEDEIA_API_TOKEN") or "").strip(),
@@ -3624,10 +3623,6 @@ def start_background(*, quiet: bool = False) -> int:
     import sys
 
     settings = read_settings()
-    if not settings.get("enabled"):
-        if not quiet:
-            print("Medeia API plugin is disabled. Set plugin.api.enabled true first (.config).")
-        return 1
     existing = running_status()
     if existing:
         if not quiet:
@@ -3730,8 +3725,6 @@ def ensure_started(config: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """
     global _SERVER
     settings = read_settings(config)
-    if not settings["enabled"]:
-        return None
     port = int(settings["port"])
     address = f"http://127.0.0.1:{port}"
     with _LOCK:
