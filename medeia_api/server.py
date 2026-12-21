@@ -3045,6 +3045,23 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, catalog())
             return
+        if path == "/shell/config":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            try:
+                from SYS.cli_syntax_theme import resolve_prompt_text, resolve_syntax_style
+                from SYS.config import load_config
+
+                shell_config = load_config()
+                self._send(200, {
+                    "ok": True,
+                    "prompt_text": resolve_prompt_text(shell_config),
+                    "syntax_style": resolve_syntax_style(shell_config),
+                })
+            except Exception as exc:
+                self._send(500, {"ok": False, "error": str(exc)})
+            return
         if path == "/plugins/config":
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Bad token"})
