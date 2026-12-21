@@ -83,6 +83,16 @@ from .runtime import PACKAGE_ROOT, ensure_core_path, workspace_root
 
 ensure_core_path()
 
+try:
+    import httpx as _httpx_runtime_probe  # noqa: F401
+except ImportError:
+    try:
+        from SYS.optional_deps import ensure_core_runtime_requirements
+
+        ensure_core_runtime_requirements(("httpx", "requests"))
+    except Exception:
+        pass
+
 _SERVER: Optional[ThreadingHTTPServer] = None
 _LOCK = threading.Lock()
 _JOBS: Dict[str, Dict[str, Any]] = {}

@@ -159,6 +159,108 @@ def _ensure_venv_pip(venv_python: Path) -> None:
         pass
 
 
+def _core_requirements_file(root: Optional[Path] = None) -> Optional[Path]:
+    base = root if root is not None else _workspace_root_for_plugins()
+    for candidate in (
+        base / "scripts" / "requirements.txt",
+        Path(__file__).resolve().parents[1] / "scripts" / "requirements.txt",
+    ):
+        try:
+            if candidate.is_file():
+                return candidate
+        except Exception:
+            continue
+    return None
+
+
+def _install_core_requirements(python_exe: str, site_dir: Optional[Path]) -> Tuple[bool, str]:
+    req_file = _core_requirements_file()
+    if req_file is not None:
+        cmd = [
+            str(python_exe), "-m", "pip", "install",
+            "--disable-pip-version-check", "--no-cache-dir",
+            "-r", str(req_file),
+        ]
+    else:
+        cmd = [
+            str(python_exe), "-m", "pip", "install",
+            "--disable-pip-version-check", "--no-cache-dir",
+            "httpx>=0.25.0", "requests>=2.31.0",
+        ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            **hidden_subprocess_kwargs(),
+        )
+        if proc.returncode == 0:
+            _make_site_packages_visible(site_dir)
+            importlib.invalidate_caches()
+            return True, proc.stdout.strip() or "Core requirements installed"
+        out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        return False, out.strip() or f"core pip exited with code {proc.returncode}"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def _python_has_modules(python_exe: str, modules: Tuple[str, ...]) -> bool:
+    try:
+        same = os.path.normcase(os.path.abspath(str(python_exe))) == os.path.normcase(
+            os.path.abspath(str(sys.executable))
+        )
+    except Exception:
+        same = Path(str(python_exe)) == Path(sys.executable)
+    if same:
+        for module in modules:
+            try:
+                importlib.import_module(module)
+            except Exception:
+                return False
+        return True
+    check = "; ".join(f"import {module}" for module in modules)
+    try:
+        proc = subprocess.run(
+            [str(python_exe), "-c", check],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            **hidden_subprocess_kwargs(),
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
+def ensure_core_runtime_requirements(modules: Tuple[str, ...] = ("httpx", "requests")) -> Tuple[bool, str]:
+    """Make core/plugin-shared runtime modules (notably httpx) importable.
+
+    Checks the current interpreter and the managed workspace virtualenv; if a
+    module is missing, installs the core requirements into a managed venv and
+    exposes that venv's site-packages to the running API process.
+    """
+    need = tuple(str(module or "").strip() for module in modules if str(module or "").strip())
+    if not need:
+        return True, ""
+    if _python_has_modules(sys.executable, need):
+        return True, ""
+    try:
+        python_exe, site_dir = _plugin_pip_python()
+    except Exception as exc:
+        return False, str(exc)
+    if _python_has_modules(python_exe, need):
+        _make_site_packages_visible(site_dir)
+        importlib.invalidate_caches()
+        return True, ""
+    ok, detail = _install_core_requirements(python_exe, site_dir)
+    if ok and not _python_has_modules(sys.executable, need):
+        _make_site_packages_visible(site_dir)
+    return ok, detail
+
+
 def _create_workspace_venv(root: Path) -> Optional[Path]:
     venv_dir = root / ".venv"
     try:
@@ -176,6 +278,7 @@ def _create_workspace_venv(root: Path) -> Optional[Path]:
         venv_python = _venv_python_path(root)
         if venv_python is not None:
             _ensure_venv_pip(venv_python)
+            _install_core_requirements(str(venv_python), _venv_site_packages(venv_python))
         return venv_python
     except Exception:
         return None
@@ -224,6 +327,10 @@ def _pip_install(requirements: List[str]) -> Tuple[bool, str]:
     if not requirements:
         return True, "No requirements"
 
+    try:
+        ensure_core_runtime_requirements(("httpx", "requests"))
+    except Exception:
+        pass
     python_exe, site_dir = _plugin_pip_python()
     cmd = [python_exe, "-m", "pip", "install", "--upgrade", *requirements]
     try:
