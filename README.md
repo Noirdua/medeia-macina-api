@@ -37,7 +37,8 @@ GUI only, CLI, Hydrus extras, or uninstall), omit `--frontend api --yes`.
 
 Use `--frontend gui --yes` to install only the npm-based web GUI (it connects to
 an existing/remote API server); use `--frontend both --yes` for CLI + API + Web
-GUI together.
+GUI together. `--frontend cli` asks for the CLI checkout/destination first, then
+sets up the required API core/venv and installs the CLI into that environment.
 
 The same install instructions are available at the API root page when the API is
 running, for example `http://127.0.0.1:8765/`.

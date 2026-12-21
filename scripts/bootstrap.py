@@ -1319,7 +1319,7 @@ def main() -> int:
                 if _is_medeia_cli_dir(candidate):
                     return "local", str(candidate.resolve())
         try:
-            if sys.stdin.isatty():
+            if sys.stdin.isatty() and not getattr(args, "yes", False) and not args.quiet:
                 print("\n[Medeia CLI Frontend]")
                 print("Path or git URL to the Medeia-Macina-CLI frontend checkout (leave blank to use the default repo):")
                 answer = input("CLI frontend source: ").strip()
@@ -1334,8 +1334,11 @@ def main() -> int:
             pass
         return None
 
-    def _install_medeia_cli_frontend() -> bool:
+    def _prepare_medeia_cli_frontend() -> bool:
+        """Resolve and fetch the CLI checkout at its destination before any API venv work."""
         nonlocal installed_cli_dir
+        if installed_cli_dir is not None and _is_medeia_cli_dir(installed_cli_dir):
+            return True
         source = _resolve_medeia_cli_source()
         if source is None:
             print(
@@ -1368,7 +1371,16 @@ def main() -> int:
         )
         if prepared is None:
             return False
-        cli_dir = prepared
+        installed_cli_dir = prepared
+        return True
+
+    def _install_medeia_cli_frontend() -> bool:
+        nonlocal installed_cli_dir
+        if not _prepare_medeia_cli_frontend():
+            return False
+        cli_dir = installed_cli_dir
+        if cli_dir is None:
+            return False
         venv_py = _venv_python_path(repo_root / ".venv")
         if venv_py is None:
             print("Medeia API is not installed yet. Run Install (option 1) first.", file=sys.stderr)
@@ -1379,7 +1391,6 @@ def main() -> int:
             quiet=args.quiet and not args.debug,
             debug=args.debug,
         )
-        installed_cli_dir = cli_dir
         print(f"CLI frontend installed from: {cli_dir}")
         return True
 
@@ -2796,6 +2807,13 @@ exit $exitCode
             print("The GUI connects to the Medeia API; start or configure an API server separately.")
             print()
         return 0
+
+    # CLI-only: ask for the CLI checkout/destination first. The CLI needs the
+    # API core package in the same Python environment, so API repo/venv setup
+    # happens afterwards (in the normal installation flow).
+    if frontend_mode == "cli":
+        if not _prepare_medeia_cli_frontend():
+            return 1
 
     if not is_in_repo:
         if not _ensure_repo_available():
