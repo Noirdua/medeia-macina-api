@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import socket
 import sys
 import threading
 import time
@@ -2767,6 +2768,17 @@ def _refresh_handler_settings() -> Dict[str, Any]:
     return settings
 
 
+class _DualStackThreadingHTTPServer(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+    def server_bind(self) -> None:
+        try:
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        except Exception:
+            pass
+        super().server_bind()
+
+
 class Handler(BaseHTTPRequestHandler):
     settings: Dict[str, Any] = {}
     protocol_version = "HTTP/1.1"
@@ -2963,12 +2975,19 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send_file(target)
             return
+        if path in {"/reader.html", "/ebook-reader.js"} or path.startswith("/foliate/"):
+            self._serve_reader_asset(path)
+            return
         if path == "/reader/config":
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Bad token"})
                 return
             from SYS.config import load_config
-            from .reader_files import reader_settings
+            try:
+                from plugins.foliate.reader_files import reader_settings
+            except Exception:
+                self._send(404, {"ok": False, "error": "Foliate plugin is not installed."})
+                return
 
             self._send(200, {"ok": True, "settings": reader_settings(load_config())})
             return
@@ -2977,11 +2996,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(401, {"ok": False, "error": "Bad token"})
                 return
             from urllib.parse import parse_qs
-            from .reader_files import (
-                book_mime_for_name,
-                fetch_remote_book,
-                is_book_filename,
-            )
+            try:
+                from plugins.foliate.reader_files import (
+                    book_mime_for_name,
+                    fetch_remote_book,
+                    is_book_filename,
+                    reader_settings,
+                )
+            except Exception:
+                self._send(404, {"ok": False, "error": "Foliate plugin is not installed."})
+                return
 
             params = parse_qs(parsed_url.query)
             raw_path = str((params.get("path") or [""])[0]).strip()
@@ -3008,11 +3032,20 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:
                     self._send(400, {"ok": False, "error": str(exc)})
                     return
+                from urllib.parse import quote as _url_quote
+
+                safe_name = str(filename or "book").encode("ascii", "replace").decode("ascii")
+                safe_name = safe_name.replace('"', "").replace("\r", "").replace("\n", "")
+                encoded_name = _url_quote(str(filename or "book"), safe="")
                 self.send_response(200)
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Content-Type", content_type or book_mime_for_name(filename))
                 self.send_header("Content-Length", str(len(data)))
-                self.send_header("Content-Disposition", f'inline; filename="{filename}"')
+                self.send_header("Cache-Control", "no-store")
+                self.send_header(
+                    "Content-Disposition",
+                    f'inline; filename="{safe_name}"; filename*=UTF-8\'\'{encoded_name}',
+                )
                 self.end_headers()
                 self.wfile.write(data)
                 return
@@ -3036,6 +3069,58 @@ class Handler(BaseHTTPRequestHandler):
             "auth": bool(str(self.settings.get("token") or "")),
             "versions": _dependency_versions(),
         })
+
+    def _serve_reader_asset(self, path: str) -> None:
+        from urllib.parse import unquote
+        import mimetypes
+
+        try:
+            import plugins.foliate as _foliate
+            root = (Path(_foliate.__file__).resolve().parent / "web").resolve()
+        except Exception:
+            self._send(404, {"ok": False, "error": "Foliate plugin is not installed."})
+            return
+        rel = unquote(str(path or "").lstrip("/"))
+        if rel == "reader.html":
+            target = root / "reader.html"
+        elif rel == "ebook-reader.js":
+            target = root / "ebook-reader.js"
+        elif rel.startswith("foliate/"):
+            try:
+                target = (root / rel).resolve()
+                if root not in target.parents:
+                    self._send(403, {"ok": False, "error": "Forbidden"})
+                    return
+            except Exception:
+                self._send(404, {"ok": False, "error": "Not found"})
+                return
+        else:
+            self._send(404, {"ok": False, "error": "Not found"})
+            return
+        if not target.is_file():
+            self._send(404, {"ok": False, "error": "Not found"})
+            return
+        suffix = target.suffix.lower()
+        content_type = {
+            ".html": "text/html; charset=utf-8",
+            ".js": "text/javascript; charset=utf-8",
+            ".mjs": "text/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".json": "application/json",
+            ".wasm": "application/wasm",
+        }.get(suffix) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        try:
+            data = target.read_bytes()
+        except Exception:
+            self._send(500, {"ok": False, "error": "Could not read reader asset."})
+            return
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
@@ -3568,8 +3653,15 @@ def ensure_started(config: Optional[Dict[str, Any]] = None) -> Optional[str]:
             return address
         if _api_already_running(port):
             return address
+        bind_host = str(settings.get("host") or "0.0.0.0").strip() or "0.0.0.0"
         try:
-            httpd = ThreadingHTTPServer((settings["host"], port), Handler)
+            if bind_host in {"0.0.0.0", "::", "[::]", "*"}:
+                try:
+                    httpd = _DualStackThreadingHTTPServer(("::", port), Handler)
+                except OSError:
+                    httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+            else:
+                httpd = ThreadingHTTPServer((bind_host, port), Handler)
         except OSError as exc:
             if _api_already_running(port):
                 return address
