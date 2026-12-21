@@ -248,14 +248,14 @@ def render_landing_page() -> str:
       </div>
     </div>
     <p class="hint">
-      The interactive command opens the installer menu so you can choose API, Web GUI + API,
+      The interactive command opens the installer menu so you can choose API, Web GUI only,
       CLI, Hydrus extras, or a custom install location. The quick command uses
       <code>--frontend api --yes</code> to skip prompts.
     </p>
     <div class="options">
       <div class="option"><strong>API only</strong><code>--frontend api --yes</code></div>
-      <div class="option"><strong>Web GUI + API</strong><code>--frontend gui --yes</code></div>
-      <div class="option"><strong>CLI + Web GUI + API</strong><code>--frontend both --yes</code></div>
+      <div class="option"><strong>Web GUI only (npm)</strong><code>--frontend gui --yes</code></div>
+      <div class="option"><strong>CLI + API + Web GUI</strong><code>--frontend both --yes</code></div>
       <div class="option"><strong>Custom destination</strong><code>--install-dir "C:\\Medeia-Macina-API"</code></div>
     </div>
   </section>

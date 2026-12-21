@@ -619,7 +619,7 @@ def main() -> int:
         "--frontend",
         choices=("cli", "api", "gui", "both"),
         default=None,
-        help="Frontend to install: cli, api (API service only), gui (API + web console), or both (CLI + API + GUI)",
+        help="Frontend to install: cli, api (API service only), gui (web GUI only; npm-based, connects to an API), or both (CLI + API + GUI)",
     )
     parser.add_argument(
         "--medeia-api-repo",
@@ -992,7 +992,7 @@ def main() -> int:
         print("\n[Frontend]")
         print(" 1) CLI frontend (terminal / REPL + mm launcher)")
         print(" 2) API only (Medeia-Macina-API service)")
-        print(" 3) Web GUI + API (no CLI launcher)")
+        print(" 3) Web GUI only (npm-based; connects to an API server)")
         print(" 4) Both CLI + Web GUI + API")
         try:
             answer = input("Choose frontend [1/2/3/4] (default 1): ").strip().lower()
@@ -1069,6 +1069,7 @@ def main() -> int:
             return False
 
     installed_cli_dir: Optional[Path] = None
+    installed_gui_dir: Optional[Path] = None
 
     def _is_medeia_gui_dir(path: Path) -> bool:
         return (path / "package.json").exists() and (path / "vite.config.ts").exists()
@@ -1085,7 +1086,7 @@ def main() -> int:
 
     def _prompt_directory(label: str, default: Path, *, context: str = "") -> Path | None:
         """Ask the user where a component should be installed."""
-        if args.quiet or not sys.stdin.isatty():
+        if args.quiet or getattr(args, "yes", False) or not sys.stdin.isatty():
             return default
         if context:
             print(f"\n[{label}]")
@@ -1178,7 +1179,7 @@ def main() -> int:
                 if _is_medeia_gui_dir(candidate):
                     return "local", str(candidate.resolve())
         try:
-            if sys.stdin.isatty():
+            if sys.stdin.isatty() and not getattr(args, "yes", False) and not args.quiet:
                 print("\n[Medeia GUI Frontend]")
                 print("Path or git URL to the Medeia GUI project (leave blank to use the default repo):")
                 answer = input("Medeia GUI source: ").strip()
@@ -1418,9 +1419,8 @@ def main() -> int:
         if prepared is None:
             return False
         gui_dir = prepared
-        if _venv_python_path(repo_root / ".venv") is None:
-            print("Medeia API is not installed yet. Run Install (option 1) first.", file=sys.stderr)
-            return False
+        nonlocal installed_gui_dir
+        installed_gui_dir = gui_dir
         if not args.skip_gui_npm:
             npm = shutil.which("npm") or shutil.which("npm.cmd")
             if not npm:
@@ -2647,7 +2647,7 @@ exit $exitCode
 
     # If no specific action flag is passed and we're in a terminal (or we're being piped), show the menu.
     # Quick mode (--yes with an explicit --frontend) skips the menu so one-liners can install directly.
-    quick_mode = bool(args.yes and args.frontend is not None)
+    quick_mode = bool(args.frontend is not None)
     if (sys.stdin.isatty() or sys.stdout.isatty() or script_path is None) and not args.quiet and not quick_mode:
         while True:
             sel = _interactive_menu()
@@ -2725,8 +2725,6 @@ exit $exitCode
                 sys.stdin.readline()
                 continue
             elif sel == "extras_medeia_gui":
-                if not _ensure_repo_available():
-                    return 1
                 print("\nInstalling Medeia GUI frontend...")
                 ok = _install_medeia_gui_frontend("gui")
                 if ok:
@@ -2775,12 +2773,33 @@ exit $exitCode
             elif sel == "menu":
                 continue
 
-    if not is_in_repo:
-        if not _ensure_repo_available():
-            return 1
     if args.frontend is None:
         args.frontend = "cli"
     frontend_mode = args.frontend
+
+    # GUI-only install: npm/Vite based and independent of the API checkout/venv.
+    # It may point at a remote API, so skip API clone, Python venv, pip, MPV,
+    # CLI verification, and API service setup entirely.
+    if frontend_mode == "gui":
+        if sys.version_info < (3, 8):
+            print("Warning: Python 3.8+ is recommended.", file=sys.stderr)
+        ok = _install_medeia_gui_frontend("gui")
+        if not ok:
+            return 1
+        if not args.quiet:
+            gui_final = installed_gui_dir or Path.cwd()
+            print()
+            print("Installation completed successfully.")
+            print(f"Frontend: gui")
+            print(f"Medeia GUI ready at: {gui_final}")
+            print(f"Start GUI: cd \"{gui_final}\" && npm run preview")
+            print("The GUI connects to the Medeia API; start or configure an API server separately.")
+            print()
+        return 0
+
+    if not is_in_repo:
+        if not _ensure_repo_available():
+            return 1
 
     if sys.version_info < (3, 8):
         print("Warning: Python 3.8+ is recommended.", file=sys.stderr)
