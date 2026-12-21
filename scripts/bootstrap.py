@@ -649,7 +649,7 @@ def main() -> int:
     parser.add_argument(
         "--medeia-cli-dest",
         type=str,
-        default="Medeia-Macina-CLI",
+        default=None,
         help="Folder name or path used when cloning the CLI frontend (default: Medeia-Macina-CLI)",
     )
     parser.add_argument(
