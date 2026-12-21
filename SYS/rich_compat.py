@@ -40,6 +40,14 @@ class PlainConsole:
     def clear(self) -> None:
         return None
 
+    def status(self, *args: Any, **kwargs: Any):
+        from contextlib import contextmanager
+
+        @contextmanager
+        def _ctx():
+            yield self
+        return _ctx()
+
 
 def plain_console(file: Any = None) -> PlainConsole:
     return PlainConsole(file=file)

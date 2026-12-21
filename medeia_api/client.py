@@ -78,7 +78,7 @@ def _should_route(tokens: List[str]) -> Optional[Dict[str, Any]]:
         settings = _settings()
     except Exception:
         return None
-    if not settings.get("enabled") or not settings.get("frontend", True):
+    if not settings.get("enabled"):
         return None
     return settings
 
@@ -253,7 +253,7 @@ def navigate_history_via_api(direction: str, *, quiet: bool = False) -> Optional
             settings = _settings()
         except Exception:
             settings = None
-    if not settings or not settings.get("enabled") or not settings.get("frontend", True):
+    if not settings or not settings.get("enabled"):
         return None
     if not _ensure_api(settings):
         return None
@@ -285,9 +285,11 @@ def run_tokens_via_api(
     command_text: str = "",
     quiet: bool = False,
 ) -> Optional[int]:
-    """Execute tokens or a command string through the Medeia API.
+    """Execute tokens or a command string through the local Medeia API server.
 
-    Returns None when local fallback is needed.
+    The CLI routes commands through the API so pipeline state, jobs, and result
+    table history are shared with the web GUI (the API is started if needed).
+    Returns None when the API is unavailable so the caller can run locally.
     """
     if tokens is None:
         if not str(command_text or "").strip():

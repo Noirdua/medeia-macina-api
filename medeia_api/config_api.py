@@ -251,8 +251,8 @@ def _api_config_entry(config: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "name": "api",
         "label": "Medeia API",
-        "description": "HTTP API service for Medeia-Macina.",
-        "helper": "Changes apply live where possible; host/port changes need an API restart.",
+        "description": "HTTP API service for Medeia-Macina (always enabled as the core service).",
+        "helper": "Host and port changes need an API restart. Plugin-specific instances are configured in each plugin, not here.",
         "multi_instance": False,
         "schema": schema,
         "values": values,
@@ -302,6 +302,12 @@ def _save_api_config(body: Dict[str, Any]) -> Dict[str, Any]:
         else:
             value = "" if raw_value is None else str(raw_value)
         _config_case_set(block, key, value)
+    for legacy_key in list(block.keys()):
+        if str(legacy_key or "").strip().lower() in {"enabled", "frontend", "instance"}:
+            try:
+                del block[legacy_key]
+            except Exception:
+                pass
     plugin_section[block_key or "api"] = block
     save_config(config)
     _call_refresh_handler_settings()

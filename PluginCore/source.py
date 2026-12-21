@@ -441,8 +441,14 @@ def _run_playwright_browser_install() -> subprocess.CompletedProcess:
             **kwargs,
         )
     except Exception:
+        try:
+            from SYS.optional_deps import plugin_dependency_python
+
+            python_exe = plugin_dependency_python()
+        except Exception:
+            python_exe = sys.executable
         return subprocess.run(
-            [sys.executable, "-m", "playwright", "install", "chromium"],
+            [python_exe, "-m", "playwright", "install", "chromium"],
             **kwargs,
         )
 

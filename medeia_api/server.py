@@ -130,14 +130,11 @@ def read_settings(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         port = int(block.get("port") or os.environ.get("MEDEIA_API_PORT") or 8765)
     except (TypeError, ValueError):
         port = 8765
-    frontend = str(block.get("frontend", "true")).strip().lower()
     return {
         "enabled": True,
         "host": host,
         "port": port,
         "token": str(block.get("token") or os.environ.get("MEDEIA_API_TOKEN") or "").strip(),
-        "instance": str(block.get("instance") or "rpi").strip() or "rpi",
-        "frontend": frontend in {"1", "true", "yes", "on"},
     }
 
 
@@ -148,10 +145,6 @@ _DEPENDENCY_PACKAGES = (
     ("requests", "requests"),
     ("urllib3", "urllib3"),
     ("certifi", "certifi"),
-    ("rich", "rich"),
-    ("typer", "typer"),
-    ("prompt-toolkit", "prompt_toolkit"),
-    ("textual", "textual"),
     ("pypdf", "pypdf"),
     ("mutagen", "mutagen"),
     ("Pillow", "PIL"),
@@ -207,18 +200,6 @@ def _dependency_versions() -> Dict[str, str]:
     except Exception:
         pass
     return versions
-
-
-def _instances(config: Dict[str, Any]) -> List[str]:
-    plugin = config.get("plugin") if isinstance(config, dict) else {}
-    hydrus = plugin.get("hydrusnetwork") if isinstance(plugin, dict) else {}
-    if not isinstance(hydrus, dict):
-        return []
-    names = []
-    for key, value in hydrus.items():
-        if isinstance(value, dict):
-            names.append(str(value.get("NAME") or key))
-    return names
 
 
 def stage_upload(body: Dict[str, Any]) -> Dict[str, Any]:
@@ -3070,15 +3051,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             self._send(401, {"ok": False, "error": "Bad token"})
             return
-        from SYS.config import load_config
-
-        config = load_config()
         self._send(200, {
             "ok": True,
             "configured": True,
             "pid": os.getpid(),
-            "instance": self.settings.get("instance") or "rpi",
-            "instances": _instances(config),
             "auth": bool(str(self.settings.get("token") or "")),
             "versions": _dependency_versions(),
         })

@@ -83,11 +83,149 @@ def _provider_missing_modules(config: Dict[str, Any]) -> Dict[str, List[str]]:
     return missing
 
 
+def _workspace_root_for_plugins() -> Path:
+    try:
+        from medeia_api.runtime import workspace_root
+
+        return Path(workspace_root()).resolve()
+    except Exception:
+        return Path(__file__).resolve().parents[1]
+
+
+def _venv_python_path(root: Path) -> Optional[Path]:
+    candidates = [
+        root / ".venv" / "Scripts" / "python.exe",
+        root / ".venv" / "bin" / "python",
+        root / ".venv" / "bin" / "python3",
+        root / "venv" / "Scripts" / "python.exe",
+        root / "venv" / "bin" / "python",
+        root / "venv" / "bin" / "python3",
+    ]
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return candidate
+        except Exception:
+            continue
+    return None
+
+
+def _venv_site_packages(venv_python: Path) -> Optional[Path]:
+    root = venv_python.parent.parent
+    candidates: List[Path] = []
+    if os.name == "nt":
+        candidates.append(root / "Lib" / "site-packages")
+    else:
+        candidates.append(
+            root / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+        )
+        try:
+            candidates.extend(sorted((root / "lib").glob("python*/site-packages")))
+        except Exception:
+            pass
+    for candidate in candidates:
+        try:
+            if candidate.is_dir():
+                return candidate
+        except Exception:
+            continue
+    return None
+
+
+def _ensure_venv_pip(venv_python: Path) -> None:
+    try:
+        probe = subprocess.run(
+            [str(venv_python), "-m", "pip", "--version"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            **hidden_subprocess_kwargs(),
+        )
+        if probe.returncode == 0:
+            return
+    except Exception:
+        pass
+    try:
+        subprocess.run(
+            [str(venv_python), "-m", "ensurepip", "--upgrade"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            **hidden_subprocess_kwargs(),
+        )
+    except Exception:
+        pass
+
+
+def _create_workspace_venv(root: Path) -> Optional[Path]:
+    venv_dir = root / ".venv"
+    try:
+        venv_dir.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.run(
+            [sys.executable, "-m", "venv", str(venv_dir)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            **hidden_subprocess_kwargs(),
+        )
+        if proc.returncode != 0:
+            return None
+        venv_python = _venv_python_path(root)
+        if venv_python is not None:
+            _ensure_venv_pip(venv_python)
+        return venv_python
+    except Exception:
+        return None
+
+
+def _plugin_pip_python() -> Tuple[str, Optional[Path]]:
+    """Choose a writable Python environment for plugin dependencies.
+
+    When the API is already running from a virtualenv, use its interpreter.
+    If it is running from an externally managed/system Python, reuse (or create)
+    the workspace .venv and expose its site-packages to the current process so
+    plugin imports work without requiring --break-system-packages.
+    """
+    try:
+        in_venv = sys.prefix != sys.base_prefix or bool(os.environ.get("VIRTUAL_ENV"))
+    except Exception:
+        in_venv = False
+    if in_venv:
+        return sys.executable, _venv_site_packages(Path(sys.executable))
+    root = _workspace_root_for_plugins()
+    venv_python = _venv_python_path(root)
+    if venv_python is None:
+        venv_python = _create_workspace_venv(root)
+    if venv_python is not None:
+        return str(venv_python), _venv_site_packages(venv_python)
+    return sys.executable, None
+
+
+def plugin_dependency_python() -> str:
+    python_exe, _site_dir = _plugin_pip_python()
+    return python_exe
+
+
+def _make_site_packages_visible(site_dir: Optional[Path]) -> None:
+    if site_dir is None:
+        return
+    try:
+        text = str(site_dir)
+        if text and text not in sys.path:
+            sys.path.append(text)
+    except Exception:
+        pass
+
+
 def _pip_install(requirements: List[str]) -> Tuple[bool, str]:
     if not requirements:
         return True, "No requirements"
 
-    cmd = [sys.executable, "-m", "pip", "install", "--upgrade", *requirements]
+    python_exe, site_dir = _plugin_pip_python()
+    cmd = [python_exe, "-m", "pip", "install", "--upgrade", *requirements]
     try:
         proc = subprocess.run(
             cmd,
@@ -96,11 +234,20 @@ def _pip_install(requirements: List[str]) -> Tuple[bool, str]:
             text=True,
             **hidden_subprocess_kwargs(),
         )
+        out = (proc.stdout or "") + "\n" + (proc.stderr or "")
         if proc.returncode == 0:
+            _make_site_packages_visible(site_dir)
             importlib.invalidate_caches()
             return True, proc.stdout.strip() or "Installed"
-        out = (proc.stdout or "") + "\n" + (proc.stderr or "")
-        return False, out.strip() or f"pip exited with code {proc.returncode}"
+        detail = out.strip() or f"pip exited with code {proc.returncode}"
+        if "externally-managed-environment" in detail or "PEP 668" in detail:
+            detail = (
+                detail
+                + "\n\nThe API is running under an externally managed system Python and no local .venv could be prepared. "
+                + "Start the API from the installer's virtualenv (for example .venv/bin/python run_api.py --start) "
+                + "or install the python3-venv/python3-full package so plugins can use a local virtualenv."
+            )
+        return False, detail
     except Exception as exc:
         return False, str(exc)
 

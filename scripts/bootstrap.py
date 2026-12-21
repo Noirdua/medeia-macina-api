@@ -1042,12 +1042,15 @@ def main() -> int:
                             document = parsed
                     except Exception:
                         document = {}
-                document["enabled"] = "True"
-                document["frontend"] = "True"
+                for legacy_key in list(document.keys()):
+                    if str(legacy_key or "").strip().lower() in {"enabled", "frontend", "instance"}:
+                        try:
+                            del document[legacy_key]
+                        except Exception:
+                            pass
                 document.setdefault("host", "0.0.0.0")
                 document.setdefault("port", 8765)
                 document.setdefault("token", "")
-                document.setdefault("instance", "rpi")
                 encoded = json.dumps(document, ensure_ascii=False)
                 if row:
                     conn.execute(
@@ -1062,7 +1065,7 @@ def main() -> int:
                 conn.commit()
             return True
         except Exception as exc:
-            print(f"Warning: could not enable the API plugin in {db_path}: {exc}", file=sys.stderr)
+            print(f"Warning: could not configure the API in {db_path}: {exc}", file=sys.stderr)
             return False
 
     installed_cli_dir: Optional[Path] = None
