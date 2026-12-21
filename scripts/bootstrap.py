@@ -1275,6 +1275,8 @@ def main() -> int:
                 quiet=args.quiet and not args.debug,
                 debug=args.debug,
             )
+        elif not args.quiet:
+            print(f"Using the API checkout already installed at {api_dir}.")
         try:
             import json
 
