@@ -1423,19 +1423,7 @@ def main() -> int:
             pip_probe = run([str(venv_py), "-m", "pip", "--version"], check=False, quiet=True)
             if getattr(pip_probe, "returncode", 0) != 0:
                 run([str(venv_py), "-m", "ensurepip", "--upgrade"], quiet=args.quiet and not args.debug, debug=args.debug)
-            local_api = repo_root is not None and _is_valid_mm_repo(repo_root)
-            if local_api:
-                api_source = [str(repo_root.resolve())]
-                print(f"Installing API core package from local checkout {repo_root.resolve()}...")
-            else:
-                api_source = [API_SOURCE_ARCHIVE_URL]
-                print("Installing API core package required by the CLI...")
-            run(
-                [str(venv_py), "-m", "pip", "install", "--no-cache-dir", *api_source],
-                quiet=args.quiet and not args.debug,
-                debug=args.debug,
-            )
-            print(f"Installing CLI frontend from {cli_dir}...")
+            print(f"Installing CLI frontend (frontend-only) from {cli_dir}...")
             run(
                 [str(venv_py), "-m", "pip", "install", "--no-cache-dir", "-e", str(cli_dir)],
                 quiet=args.quiet and not args.debug,
@@ -1454,8 +1442,8 @@ def main() -> int:
             print(f"Environment path: {cli_venv}")
             print("Launch command from terminal: mm")
             print("On first launch, mm will ask for the Medeia API URL and token to connect.")
-            print("Inside the app: .config")
-            print("Start a local API: mm api --start (or connect to a remote API URL)")
+            print("This is the CLI frontend only; API core/backend is separate (install with --frontend api or --frontend both).")
+            print("Connect to an existing API server over HTTP; no local API core package was installed.")
             print()
         return True
 

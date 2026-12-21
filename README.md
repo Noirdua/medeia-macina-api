@@ -38,9 +38,10 @@ GUI only, CLI, Hydrus extras, or uninstall), omit `--frontend api --yes`.
 Use `--frontend gui --yes` to install only the npm-based web GUI (it connects to
 an existing/remote API server); use `--frontend both --yes` for CLI + API + Web
 GUI together. `--frontend cli` asks for the CLI install folder first, clones only the CLI
-checkout there, creates a CLI `.venv`, and installs the API core package into
-that venv (no API checkout clone needed). Use `--frontend both` to clone and
-run the API + CLI + Web GUI together.
+checkout there, creates a CLI `.venv`, and installs only CLI frontend packages
+(no API core package or API checkout clone). On launch, the CLI asks for the
+Medeia API URL and token and acts as an HTTP shell over that API. Use
+`--frontend api` for the backend or `--frontend both` for API + CLI + Web GUI.
 
 The same install instructions are available at the API root page when the API is
 running, for example `http://127.0.0.1:8765/`.

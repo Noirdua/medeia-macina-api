@@ -256,7 +256,7 @@ def render_landing_page() -> str:
       <div class="option"><strong>API only</strong><code>--frontend api --yes</code></div>
       <div class="option"><strong>Web GUI only (npm)</strong><code>--frontend gui --yes</code></div>
       <div class="option"><strong>CLI + API + Web GUI</strong><code>--frontend both --yes</code></div>
-      <div class="option"><strong>CLI frontend</strong><code>--frontend cli</code> (prompts for CLI location, clones only CLI, installs its own venv + API package)</div>
+      <div class="option"><strong>CLI frontend</strong><code>--frontend cli</code> (prompts for CLI location, clones only CLI, frontend-only venv; connects to API over HTTP)</div>
       <div class="option"><strong>Custom destination</strong><code>--install-dir "C:\\Medeia-Macina-API"</code></div>
     </div>
   </section>
