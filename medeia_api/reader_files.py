@@ -126,3 +126,49 @@ def fetch_remote_book(
     if not filename:
         filename = f"book.{ext}"
     return data, content_type, filename
+
+
+DEFAULT_READER_SETTINGS = {
+    "theme": "auto",
+    "default_flow": "paginated",
+    "font_scale": 100,
+    "line_spacing": "1.4",
+    "justify_text": True,
+    "hyphenate": True,
+}
+
+
+def reader_settings(config: Optional[dict] = None) -> dict:
+    if config is None:
+        try:
+            from SYS.config import load_config
+            config = load_config()
+        except Exception:
+            config = {}
+    raw = ((config or {}).get("plugin") or {}).get("foliate")
+    if not isinstance(raw, dict):
+        raw = {}
+    settings = dict(DEFAULT_READER_SETTINGS)
+    theme = str(raw.get("theme") or settings["theme"]).strip().lower()
+    if theme in {"auto", "light", "dark", "sepia"}:
+        settings["theme"] = theme
+    flow = str(raw.get("default_flow") or settings["default_flow"]).strip().lower()
+    if flow in {"paginated", "scrolled"}:
+        settings["default_flow"] = flow
+    try:
+        settings["font_scale"] = max(70, min(200, int(raw.get("font_scale", settings["font_scale"]) or 100)))
+    except (TypeError, ValueError):
+        settings["font_scale"] = 100
+    spacing = str(raw.get("line_spacing") or settings["line_spacing"]).strip()
+    if spacing in {"1.2", "1.4", "1.6", "1.8", "2.0"}:
+        settings["line_spacing"] = spacing
+    for key in ("justify_text", "hyphenate"):
+        if key in raw:
+            value = raw.get(key)
+            if isinstance(value, bool):
+                settings[key] = value
+            elif isinstance(value, str):
+                settings[key] = value.strip().lower() in {"1", "true", "yes", "on"}
+            else:
+                settings[key] = bool(value)
+    return settings

@@ -2963,6 +2963,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send_file(target)
             return
+        if path == "/reader/config":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            from SYS.config import load_config
+            from .reader_files import reader_settings
+
+            self._send(200, {"ok": True, "settings": reader_settings(load_config())})
+            return
         if path == "/reader/file":
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Bad token"})
