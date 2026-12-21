@@ -840,6 +840,9 @@ def plugin_tools_catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, A
                 "history": history_enabled,
                 "history_entries": history_entries,
             }
+            ui_kind = str(raw.get("ui") or "").strip()
+            if ui_kind:
+                tool_entry["ui"] = ui_kind
             hosters = extra.get("hosters")
             if isinstance(hosters, list):
                 tool_entry["hosters"] = [str(item) for item in hosters if str(item or '').strip()]

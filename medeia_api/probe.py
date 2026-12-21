@@ -15,6 +15,41 @@ def _format_rows(url: str) -> List[Dict[str, Any]]:
     )
 
     formats = list_formats(url, no_playlist=True, timeout_seconds=25) or []
+
+    def _num(value: Any) -> float:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return 0.0
+        return number if number > 0 else 0.0
+
+    def _format_size(item: Dict[str, Any]) -> tuple[float, bool]:
+        exact = _num(item.get("filesize"))
+        if exact > 0:
+            return exact, False
+        approx = _num(item.get("filesize_approx"))
+        if approx > 0:
+            return approx, True
+        tbr = _num(item.get("tbr"))
+        duration = _num(item.get("_medeia_duration") or item.get("duration"))
+        if tbr > 0 and duration > 0:
+            return tbr * 1000.0 / 8.0 * duration, True
+        return 0.0, False
+
+    audio_choices: List[tuple[float, float, bool]] = []
+    for fmt in formats:
+        if not isinstance(fmt, dict):
+            continue
+        if str(fmt.get("vcodec") or "none") == "none" and str(fmt.get("acodec") or "none") != "none":
+            audio_size, audio_estimated = _format_size(fmt)
+            if audio_size > 0:
+                audio_choices.append((
+                    _num(fmt.get("abr") or fmt.get("tbr")),
+                    audio_size,
+                    audio_estimated,
+                ))
+    best_audio = max(audio_choices, key=lambda item: (item[0], item[1])) if audio_choices else None
+
     rows: List[Dict[str, Any]] = []
     seen_ids: set[str] = set()
     for item in collapse_picker_formats(formats, include_audio_only=True):
@@ -44,11 +79,21 @@ def _format_rows(url: str) -> List[Dict[str, Any]]:
 
             match = re.search(r"(\d{3,5})x(\d{3,5})", resolution_text)
             height = int(match.group(2)) if match else 0
+        size_bytes, size_estimated = _format_size(item)
+        if (
+            vcodec != "none"
+            and acodec == "none"
+            and selector_id.endswith("+ba")
+            and best_audio is not None
+        ):
+            size_bytes += best_audio[1]
+            size_estimated = size_estimated or best_audio[2]
         rows.append({
             "id": selector_id,
             "ext": str(item.get("ext") or ""),
             "resolution": str(item.get("resolution") or item.get("format_note") or ""),
-            "size": int(item.get("filesize") or item.get("filesize_approx") or 0),
+            "size": int(round(size_bytes)) if size_bytes > 0 else 0,
+            "size_estimated": bool(size_estimated and size_bytes > 0),
             "vcodec": vcodec,
             "acodec": acodec,
             "kind": kind,
