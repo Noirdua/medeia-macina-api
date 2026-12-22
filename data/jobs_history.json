@@ -1,0 +1,2061 @@
+{
+  "version": 1,
+  "counter": 2,
+  "latest": "1ed70ee12a2b",
+  "saved_at": 1797906913.4853055,
+  "jobs": [
+    {
+      "id": "22963e463599",
+      "number": 1,
+      "status": "failed",
+      "command": "@{14,20,25} | file -add -plugin hydrusnetwork -instance rpi | metadata -add -instance rpi -tag author:israel regardie",
+      "error": "Stage 'file' failed with exit code 1: add-file could not auto-fetch remote source. Use file -download first.",
+      "percent": 99,
+      "status_text": "Stage 'file' failed with exit code 1: add-file could not auto-fetch remote source. Use file -download first.",
+      "stages": [
+        {
+          "index": 0,
+          "label": "upload",
+          "status": "",
+          "percent": 100,
+          "done": 0,
+          "total": 3,
+          "state": "done"
+        },
+        {
+          "index": 1,
+          "label": "metadata",
+          "status": "",
+          "percent": 100,
+          "done": 0,
+          "total": 0,
+          "state": "failed"
+        }
+      ],
+      "transfers": [],
+      "events": [
+        {
+          "phase": "progress",
+          "event": "pipe-begin",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "total_items": 1,
+          "percent_mode": true,
+          "seq": 1
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-begin",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "total_items": 3,
+          "percent_mode": true,
+          "seq": 2
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-percent",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "percent": 0,
+          "seq": 3
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-percent",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "percent": 0,
+          "seq": 4
+        },
+        {
+          "phase": "progress",
+          "event": "status",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "text": "adding 1/3: Israel Regardie Complete Golden Dawn System Of Magic",
+          "seq": 5
+        },
+        {
+          "phase": "progress",
+          "event": "status",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "text": "downloading Israel Regardie Complete Golden Dawn System Of Magic.pdf to C:\\Users\\Admin\\AppData\\Local\\Temp\\add-file-src-37rpnk_l",
+          "seq": 6
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-percent",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "percent": 33,
+          "seq": 7
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-percent",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "percent": 33,
+          "seq": 8
+        },
+        {
+          "phase": "progress",
+          "event": "status",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "text": "adding 2/3: The Golden Dawn: The Original Account of the Teachings, Rites, and Ceremonies of the Hermetic Order",
+          "seq": 9
+        },
+        {
+          "phase": "progress",
+          "event": "status",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "text": "downloading The Golden Dawn The Original Account of the Teachings, Rites, and Ceremonies of the Hermetic Order.epub to C:\\Users\\Admin\\AppData\\Local\\Temp\\add-file-src-koeab1ip",
+          "seq": 10
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-percent",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "percent": 67,
+          "seq": 11
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-percent",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "percent": 67,
+          "seq": 12
+        },
+        {
+          "phase": "progress",
+          "event": "status",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "text": "adding 3/3: What You Should Know about the Golden Dawn 3rd",
+          "seq": 13
+        },
+        {
+          "phase": "progress",
+          "event": "status",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "text": "downloading What You Should Know about the Golden Dawn 3rd.pdf to C:\\Users\\Admin\\AppData\\Local\\Temp\\add-file-src-xliacdzr",
+          "seq": 14
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-percent",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "percent": 100,
+          "seq": 15
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-finish",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "completed": 3,
+          "total": 3,
+          "seq": 16
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-finish",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "completed": 3,
+          "total": 3,
+          "seq": 17
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-finish",
+          "pipe_index": 1,
+          "pipe_label": "metadata",
+          "completed": 1,
+          "total": 1,
+          "seq": 18
+        }
+      ],
+      "event_seq": 18,
+      "result": {
+        "ok": false,
+        "code": 1,
+        "command": "@{14,20,25} | file -add -plugin hydrusnetwork -instance rpi | metadata -add -instance rpi -tag author:israel regardie",
+        "error": "Stage 'file' failed with exit code 1",
+        "title": "",
+        "columns": [],
+        "rows": [],
+        "actions": [],
+        "total": 0,
+        "details": {
+          "capabilities": {
+            "tags": false,
+            "select": "command"
+          }
+        },
+        "bulk": {
+          "tags": false,
+          "urls": false
+        }
+      },
+      "logs": "[job #1] started: @{14,20,25} | file -add -plugin hydrusnetwork -instance rpi | metadata -add -instance rpi -tag author:israel regardie\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Pipeline execution \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502command     @{14,20,25} | file -add -plugin hydrusnetwork -instance rpi |    \u2502\n\u2502            metadata -add -instance rpi -tag author:israel regardie          \u2502\n\u2502token_count 15                                                               \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500 Pipeline preflight \u2500\u2510\n\u2502store  rpi            \u2502\n\u2502plugin hydrusnetwork  \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500 Selection replay @{14,20,25} \u2500\u2510\n\u2502selection         @{14,20,25}   \u2502\n\u2502mode              selection     \u2502\n\u2502indices           [14, 20, 25]  \u2502\n\u2502items             25            \u2502\n\u2502filtered          3             \u2502\n\u2502stage_table       False         \u2502\n\u2502display_table     False         \u2502\n\u2502stage_is_last     False         \u2502\n\u2502downstream_stages 2             \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           GET                                                         \u2502\n\u2502url              http://100.115.180.25:45899/get_files/file_metadata?hashes=\u2026\u2502\n\u2502attempt          1/1                                                         \u2502\n\u2502params           None                                                        \u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36', 'Hydrus-Client-API-Access-Key': '***', \u2502\n\u2502                 'Accept': 'application/json'}                               \u2502\n\u2502verify           False                                                       \u2502\n\u2502follow_redirects False                                                       \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500 HTTP request raw \u2500\u2500\u2510\n\u2502params  <not provided>\u2502\n\u2502data    <not provided>\u2502\n\u2502json    <not provided>\u2502\n\u2502content <not provided>\u2502\n\u2502files   <not provided>\u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method         GET                                                           \u2502\n\u2502url            http://100.115.180.25:45899/get_files/file_metadata?hashes=%5\u2026\u2502\n\u2502status         400                                                           \u2502\n\u2502elapsed        0:00:00.053766                                                \u2502\n\u2502content_length 191                                                           \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502content_type application/json                                                \u2502\n\u2502body_preview {\"error\": \"I was expecting to parse 'hashes' as a json-encoded  \u2502\n\u2502             hex strings, but it failed.\", \"exception_type\":                 \u2502\n\u2502             \"BadRequestException\", \"status_code\": 400, \"version\": 97,       \u2502\n\u2502             \"hydrus_version\": 699}                                          \u2502\n\u2502body_length  191                                                             \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           HEAD                                                        \u2502\n\u2502url              https://libgen.gl/ads.php?md5=1dd5a9035d6d31ee5b3f0ddea766a\u2026\u2502\n\u2502attempt          1/3                                                         \u2502\n\u2502params           None                                                        \u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36'}                                        \u2502\n\u2502verify           C:\\Forgejo\\Medeia-Macina-API\\.venv\\Lib\\site-packages\\certif\u2026\u2502\n\u2502follow_redirects True                                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500 HTTP request raw \u2500\u2500\u2510\n\u2502params  <not provided>\u2502\n\u2502data    <not provided>\u2502\n\u2502json    <not provided>\u2502\n\u2502content <not provided>\u2502\n\u2502files   <not provided>\u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method         HEAD                                                          \u2502\n\u2502url            https://libgen.gl/ads.php?md5=1dd5a9035d6d31ee5b3f0ddea766a132\u2502\n\u2502status         200                                                           \u2502\n\u2502elapsed        0:00:01.176574                                                \u2502\n\u2502content_length None                                                          \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502content_type text/html; charset=UTF-8\u2502\n\u2502body_preview                         \u2502\n\u2502body_length  0                       \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP stream \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           GET                                                         \u2502\n\u2502url              https://libgen.gl/ads.php?md5=1dd5a9035d6d31ee5b3f0ddea766a\u2026\u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36', 'Range': 'bytes=0-1023'}               \u2502\n\u2502follow_redirects True                                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n add-file could not auto-fetch remote source. Use file -download first.\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           HEAD                                                        \u2502\n\u2502url              https://libgen.gl/ads.php?md5=f5c8ae214a233e3c1e7879782b4ed\u2026\u2502\n\u2502attempt          1/3                                                         \u2502\n\u2502params           None                                                        \u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36'}                                        \u2502\n\u2502verify           C:\\Forgejo\\Medeia-Macina-API\\.venv\\Lib\\site-packages\\certif\u2026\u2502\n\u2502follow_redirects True                                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500 HTTP request raw \u2500\u2500\u2510\n\u2502params  <not provided>\u2502\n\u2502data    <not provided>\u2502\n\u2502json    <not provided>\u2502\n\u2502content <not provided>\u2502\n\u2502files   <not provided>\u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method         HEAD                                                          \u2502\n\u2502url            https://libgen.gl/ads.php?md5=f5c8ae214a233e3c1e7879782b4edff9\u2502\n\u2502status         200                                                           \u2502\n\u2502elapsed        0:00:03.088728                                                \u2502\n\u2502content_length None                                                          \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502content_type text/html; charset=UTF-8\u2502\n\u2502body_preview                         \u2502\n\u2502body_length  0                       \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP stream \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           GET                                                         \u2502\n\u2502url              https://libgen.gl/ads.php?md5=f5c8ae214a233e3c1e7879782b4ed\u2026\u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36', 'Range': 'bytes=0-1023'}               \u2502\n\u2502follow_redirects True                                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n add-file could not auto-fetch remote source. Use file -download first.\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           HEAD                                                        \u2502\n\u2502url              https://libgen.gl/ads.php?md5=5847666f75403c9953184447e9b8b\u2026\u2502\n\u2502attempt          1/3                                                         \u2502\n\u2502params           None                                                        \u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36'}                                        \u2502\n\u2502verify           C:\\Forgejo\\Medeia-Macina-API\\.venv\\Lib\\site-packages\\certif\u2026\u2502\n\u2502follow_redirects True                                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500 HTTP request raw \u2500\u2500\u2510\n\u2502params  <not provided>\u2502\n\u2502data    <not provided>\u2502\n\u2502json    <not provided>\u2502\n\u2502content <not provided>\u2502\n\u2502files   <not provided>\u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method         HEAD                                                          \u2502\n\u2502url            https://libgen.gl/ads.php?md5=5847666f75403c9953184447e9b8bfc4\u2502\n\u2502status         200                                                           \u2502\n\u2502elapsed        0:00:01.405728                                                \u2502\n\u2502content_length None                                                          \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502content_type text/html; charset=UTF-8\u2502\n\u2502body_preview                         \u2502\n\u2502body_length  0                       \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP stream \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           GET                                                         \u2502\n\u2502url              https://libgen.gl/ads.php?md5=5847666f75403c9953184447e9b8b\u2026\u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36', 'Range': 'bytes=0-1023'}               \u2502\n\u2502follow_redirects True                                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n add-file could not auto-fetch remote source. Use file -download first.",
+      "created": 1797904011.3320563,
+      "updated": 1797904021.5249777,
+      "started": null,
+      "finished": null
+    },
+    {
+      "id": "1ed70ee12a2b",
+      "number": 2,
+      "status": "failed",
+      "command": "@{14,25} | file -add -plugin hydrusnetwork -instance rpi",
+      "error": "Stage 'file' failed with exit code 1: \u274c Unsupported file type:",
+      "percent": 99,
+      "status_text": "Stage 'file' failed with exit code 1: \u274c Unsupported file type:",
+      "stages": [
+        {
+          "index": 0,
+          "label": "upload",
+          "status": "",
+          "percent": 100,
+          "done": 0,
+          "total": 2,
+          "state": "failed"
+        }
+      ],
+      "transfers": {
+        "Israel Regardie Complete Golden Dawn System Of Magic": {
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24947363,
+          "total": 24947363,
+          "percent": 100,
+          "state": "done"
+        },
+        "What You Should Know about the Golden Dawn 3rd": {
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2992280,
+          "total": 2992280,
+          "percent": 100,
+          "state": "done"
+        }
+      },
+      "events": [
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 12845056,
+          "total": 24947363,
+          "percent": 51,
+          "seq": 154
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 12845056,
+          "total": 24947363,
+          "percent": 51,
+          "seq": 155
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 12845056,
+          "total": 24947363,
+          "percent": 51,
+          "seq": 156
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13107200,
+          "total": 24947363,
+          "percent": 53,
+          "seq": 157
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13107200,
+          "total": 24947363,
+          "percent": 53,
+          "seq": 158
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13107200,
+          "total": 24947363,
+          "percent": 53,
+          "seq": 159
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13369344,
+          "total": 24947363,
+          "percent": 54,
+          "seq": 160
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13369344,
+          "total": 24947363,
+          "percent": 54,
+          "seq": 161
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13369344,
+          "total": 24947363,
+          "percent": 54,
+          "seq": 162
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13631488,
+          "total": 24947363,
+          "percent": 55,
+          "seq": 163
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13631488,
+          "total": 24947363,
+          "percent": 55,
+          "seq": 164
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13631488,
+          "total": 24947363,
+          "percent": 55,
+          "seq": 165
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13893632,
+          "total": 24947363,
+          "percent": 56,
+          "seq": 166
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13893632,
+          "total": 24947363,
+          "percent": 56,
+          "seq": 167
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 13893632,
+          "total": 24947363,
+          "percent": 56,
+          "seq": 168
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14155776,
+          "total": 24947363,
+          "percent": 57,
+          "seq": 169
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14155776,
+          "total": 24947363,
+          "percent": 57,
+          "seq": 170
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14155776,
+          "total": 24947363,
+          "percent": 57,
+          "seq": 171
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14417920,
+          "total": 24947363,
+          "percent": 58,
+          "seq": 172
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14417920,
+          "total": 24947363,
+          "percent": 58,
+          "seq": 173
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14417920,
+          "total": 24947363,
+          "percent": 58,
+          "seq": 174
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14680064,
+          "total": 24947363,
+          "percent": 59,
+          "seq": 175
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14680064,
+          "total": 24947363,
+          "percent": 59,
+          "seq": 176
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14680064,
+          "total": 24947363,
+          "percent": 59,
+          "seq": 177
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14942208,
+          "total": 24947363,
+          "percent": 60,
+          "seq": 178
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14942208,
+          "total": 24947363,
+          "percent": 60,
+          "seq": 179
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 14942208,
+          "total": 24947363,
+          "percent": 60,
+          "seq": 180
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15204352,
+          "total": 24947363,
+          "percent": 61,
+          "seq": 181
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15204352,
+          "total": 24947363,
+          "percent": 61,
+          "seq": 182
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15204352,
+          "total": 24947363,
+          "percent": 61,
+          "seq": 183
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15466496,
+          "total": 24947363,
+          "percent": 62,
+          "seq": 184
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15466496,
+          "total": 24947363,
+          "percent": 62,
+          "seq": 185
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15466496,
+          "total": 24947363,
+          "percent": 62,
+          "seq": 186
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15728640,
+          "total": 24947363,
+          "percent": 63,
+          "seq": 187
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15728640,
+          "total": 24947363,
+          "percent": 63,
+          "seq": 188
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15728640,
+          "total": 24947363,
+          "percent": 63,
+          "seq": 189
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15990784,
+          "total": 24947363,
+          "percent": 64,
+          "seq": 190
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15990784,
+          "total": 24947363,
+          "percent": 64,
+          "seq": 191
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 15990784,
+          "total": 24947363,
+          "percent": 64,
+          "seq": 192
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 16252928,
+          "total": 24947363,
+          "percent": 65,
+          "seq": 193
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 16252928,
+          "total": 24947363,
+          "percent": 65,
+          "seq": 194
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 16252928,
+          "total": 24947363,
+          "percent": 65,
+          "seq": 195
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 16515072,
+          "total": 24947363,
+          "percent": 66,
+          "seq": 196
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 16515072,
+          "total": 24947363,
+          "percent": 66,
+          "seq": 197
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 16515072,
+          "total": 24947363,
+          "percent": 66,
+          "seq": 198
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 16777216,
+          "total": 24947363,
+          "percent": 67,
+          "seq": 199
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 16777216,
+          "total": 24947363,
+          "percent": 67,
+          "seq": 200
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 16777216,
+          "total": 24947363,
+          "percent": 67,
+          "seq": 201
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17039360,
+          "total": 24947363,
+          "percent": 68,
+          "seq": 202
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17039360,
+          "total": 24947363,
+          "percent": 68,
+          "seq": 203
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17039360,
+          "total": 24947363,
+          "percent": 68,
+          "seq": 204
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17301504,
+          "total": 24947363,
+          "percent": 69,
+          "seq": 205
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17301504,
+          "total": 24947363,
+          "percent": 69,
+          "seq": 206
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17301504,
+          "total": 24947363,
+          "percent": 69,
+          "seq": 207
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17563648,
+          "total": 24947363,
+          "percent": 70,
+          "seq": 208
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17563648,
+          "total": 24947363,
+          "percent": 70,
+          "seq": 209
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17563648,
+          "total": 24947363,
+          "percent": 70,
+          "seq": 210
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17825792,
+          "total": 24947363,
+          "percent": 71,
+          "seq": 211
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17825792,
+          "total": 24947363,
+          "percent": 71,
+          "seq": 212
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 17825792,
+          "total": 24947363,
+          "percent": 71,
+          "seq": 213
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18087936,
+          "total": 24947363,
+          "percent": 73,
+          "seq": 214
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18087936,
+          "total": 24947363,
+          "percent": 73,
+          "seq": 215
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18087936,
+          "total": 24947363,
+          "percent": 73,
+          "seq": 216
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18350080,
+          "total": 24947363,
+          "percent": 74,
+          "seq": 217
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18350080,
+          "total": 24947363,
+          "percent": 74,
+          "seq": 218
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18350080,
+          "total": 24947363,
+          "percent": 74,
+          "seq": 219
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18612224,
+          "total": 24947363,
+          "percent": 75,
+          "seq": 220
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18612224,
+          "total": 24947363,
+          "percent": 75,
+          "seq": 221
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18612224,
+          "total": 24947363,
+          "percent": 75,
+          "seq": 222
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18874368,
+          "total": 24947363,
+          "percent": 76,
+          "seq": 223
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18874368,
+          "total": 24947363,
+          "percent": 76,
+          "seq": 224
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 18874368,
+          "total": 24947363,
+          "percent": 76,
+          "seq": 225
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19136512,
+          "total": 24947363,
+          "percent": 77,
+          "seq": 226
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19136512,
+          "total": 24947363,
+          "percent": 77,
+          "seq": 227
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19136512,
+          "total": 24947363,
+          "percent": 77,
+          "seq": 228
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19398656,
+          "total": 24947363,
+          "percent": 78,
+          "seq": 229
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19398656,
+          "total": 24947363,
+          "percent": 78,
+          "seq": 230
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19398656,
+          "total": 24947363,
+          "percent": 78,
+          "seq": 231
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19660800,
+          "total": 24947363,
+          "percent": 79,
+          "seq": 232
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19660800,
+          "total": 24947363,
+          "percent": 79,
+          "seq": 233
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19660800,
+          "total": 24947363,
+          "percent": 79,
+          "seq": 234
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19922944,
+          "total": 24947363,
+          "percent": 80,
+          "seq": 235
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19922944,
+          "total": 24947363,
+          "percent": 80,
+          "seq": 236
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 19922944,
+          "total": 24947363,
+          "percent": 80,
+          "seq": 237
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20185088,
+          "total": 24947363,
+          "percent": 81,
+          "seq": 238
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20185088,
+          "total": 24947363,
+          "percent": 81,
+          "seq": 239
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20185088,
+          "total": 24947363,
+          "percent": 81,
+          "seq": 240
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20447232,
+          "total": 24947363,
+          "percent": 82,
+          "seq": 241
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20447232,
+          "total": 24947363,
+          "percent": 82,
+          "seq": 242
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20447232,
+          "total": 24947363,
+          "percent": 82,
+          "seq": 243
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20709376,
+          "total": 24947363,
+          "percent": 83,
+          "seq": 244
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20709376,
+          "total": 24947363,
+          "percent": 83,
+          "seq": 245
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20709376,
+          "total": 24947363,
+          "percent": 83,
+          "seq": 246
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20971520,
+          "total": 24947363,
+          "percent": 84,
+          "seq": 247
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20971520,
+          "total": 24947363,
+          "percent": 84,
+          "seq": 248
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 20971520,
+          "total": 24947363,
+          "percent": 84,
+          "seq": 249
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 21233664,
+          "total": 24947363,
+          "percent": 85,
+          "seq": 250
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 21233664,
+          "total": 24947363,
+          "percent": 85,
+          "seq": 251
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 21233664,
+          "total": 24947363,
+          "percent": 85,
+          "seq": 252
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 21495808,
+          "total": 24947363,
+          "percent": 86,
+          "seq": 253
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 21495808,
+          "total": 24947363,
+          "percent": 86,
+          "seq": 254
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 21495808,
+          "total": 24947363,
+          "percent": 86,
+          "seq": 255
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 21757952,
+          "total": 24947363,
+          "percent": 87,
+          "seq": 256
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 21757952,
+          "total": 24947363,
+          "percent": 87,
+          "seq": 257
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 21757952,
+          "total": 24947363,
+          "percent": 87,
+          "seq": 258
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22020096,
+          "total": 24947363,
+          "percent": 88,
+          "seq": 259
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22020096,
+          "total": 24947363,
+          "percent": 88,
+          "seq": 260
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22020096,
+          "total": 24947363,
+          "percent": 88,
+          "seq": 261
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22282240,
+          "total": 24947363,
+          "percent": 89,
+          "seq": 262
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22282240,
+          "total": 24947363,
+          "percent": 89,
+          "seq": 263
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22282240,
+          "total": 24947363,
+          "percent": 89,
+          "seq": 264
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22544384,
+          "total": 24947363,
+          "percent": 90,
+          "seq": 265
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22544384,
+          "total": 24947363,
+          "percent": 90,
+          "seq": 266
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22544384,
+          "total": 24947363,
+          "percent": 90,
+          "seq": 267
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22806528,
+          "total": 24947363,
+          "percent": 91,
+          "seq": 268
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22806528,
+          "total": 24947363,
+          "percent": 91,
+          "seq": 269
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 22806528,
+          "total": 24947363,
+          "percent": 91,
+          "seq": 270
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23068672,
+          "total": 24947363,
+          "percent": 92,
+          "seq": 271
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23068672,
+          "total": 24947363,
+          "percent": 92,
+          "seq": 272
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23068672,
+          "total": 24947363,
+          "percent": 92,
+          "seq": 273
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23330816,
+          "total": 24947363,
+          "percent": 94,
+          "seq": 274
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23330816,
+          "total": 24947363,
+          "percent": 94,
+          "seq": 275
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23330816,
+          "total": 24947363,
+          "percent": 94,
+          "seq": 276
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23592960,
+          "total": 24947363,
+          "percent": 95,
+          "seq": 277
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23592960,
+          "total": 24947363,
+          "percent": 95,
+          "seq": 278
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23592960,
+          "total": 24947363,
+          "percent": 95,
+          "seq": 279
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23855104,
+          "total": 24947363,
+          "percent": 96,
+          "seq": 280
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23855104,
+          "total": 24947363,
+          "percent": 96,
+          "seq": 281
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 23855104,
+          "total": 24947363,
+          "percent": 96,
+          "seq": 282
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24117248,
+          "total": 24947363,
+          "percent": 97,
+          "seq": 283
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24117248,
+          "total": 24947363,
+          "percent": 97,
+          "seq": 284
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24117248,
+          "total": 24947363,
+          "percent": 97,
+          "seq": 285
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24379392,
+          "total": 24947363,
+          "percent": 98,
+          "seq": 286
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24379392,
+          "total": 24947363,
+          "percent": 98,
+          "seq": 287
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24379392,
+          "total": 24947363,
+          "percent": 98,
+          "seq": 288
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24641536,
+          "total": 24947363,
+          "percent": 99,
+          "seq": 289
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24641536,
+          "total": 24947363,
+          "percent": 99,
+          "seq": 290
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24641536,
+          "total": 24947363,
+          "percent": 99,
+          "seq": 291
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24903680,
+          "total": 24947363,
+          "percent": 100,
+          "seq": 292
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24903680,
+          "total": 24947363,
+          "percent": 100,
+          "seq": 293
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24903680,
+          "total": 24947363,
+          "percent": 100,
+          "seq": 294
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24947363,
+          "total": 24947363,
+          "percent": 100,
+          "seq": 295
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24947363,
+          "total": 24947363,
+          "percent": 100,
+          "seq": 296
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24947363,
+          "total": 24947363,
+          "percent": 100,
+          "seq": 297
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24947363,
+          "total": 24947363,
+          "percent": 100,
+          "seq": 298
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24947363,
+          "total": 24947363,
+          "percent": 100,
+          "seq": 299
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "completed": 24947363,
+          "total": 24947363,
+          "percent": 100,
+          "seq": 300
+        },
+        {
+          "phase": "progress",
+          "event": "transfer-finish",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "seq": 301
+        },
+        {
+          "phase": "progress",
+          "event": "transfer-finish",
+          "label": "Israel Regardie Complete Golden Dawn System Of Magic",
+          "seq": 302
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-percent",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "percent": 50,
+          "seq": 303
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-percent",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "percent": 50,
+          "seq": 304
+        },
+        {
+          "phase": "progress",
+          "event": "status",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "text": "adding 2/2: What You Should Know about the Golden Dawn 3rd",
+          "seq": 305
+        },
+        {
+          "phase": "progress",
+          "event": "transfer-begin",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "total": 2992280,
+          "seq": 306
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 0,
+          "total": 2992280,
+          "percent": 0,
+          "seq": 307
+        },
+        {
+          "phase": "progress",
+          "event": "transfer-begin",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "total": 2992280,
+          "seq": 308
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 0,
+          "total": 2992280,
+          "percent": 0,
+          "seq": 309
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 262144,
+          "total": 2992280,
+          "percent": 9,
+          "seq": 310
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 262144,
+          "total": 2992280,
+          "percent": 9,
+          "seq": 311
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 262144,
+          "total": 2992280,
+          "percent": 9,
+          "seq": 312
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 524288,
+          "total": 2992280,
+          "percent": 18,
+          "seq": 313
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 524288,
+          "total": 2992280,
+          "percent": 18,
+          "seq": 314
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 524288,
+          "total": 2992280,
+          "percent": 18,
+          "seq": 315
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 786432,
+          "total": 2992280,
+          "percent": 26,
+          "seq": 316
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 786432,
+          "total": 2992280,
+          "percent": 26,
+          "seq": 317
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 786432,
+          "total": 2992280,
+          "percent": 26,
+          "seq": 318
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1048576,
+          "total": 2992280,
+          "percent": 35,
+          "seq": 319
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1048576,
+          "total": 2992280,
+          "percent": 35,
+          "seq": 320
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1048576,
+          "total": 2992280,
+          "percent": 35,
+          "seq": 321
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1310720,
+          "total": 2992280,
+          "percent": 44,
+          "seq": 322
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1310720,
+          "total": 2992280,
+          "percent": 44,
+          "seq": 323
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1310720,
+          "total": 2992280,
+          "percent": 44,
+          "seq": 324
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1572864,
+          "total": 2992280,
+          "percent": 53,
+          "seq": 325
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1572864,
+          "total": 2992280,
+          "percent": 53,
+          "seq": 326
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1572864,
+          "total": 2992280,
+          "percent": 53,
+          "seq": 327
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1835008,
+          "total": 2992280,
+          "percent": 61,
+          "seq": 328
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1835008,
+          "total": 2992280,
+          "percent": 61,
+          "seq": 329
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 1835008,
+          "total": 2992280,
+          "percent": 61,
+          "seq": 330
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2097152,
+          "total": 2992280,
+          "percent": 70,
+          "seq": 331
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2097152,
+          "total": 2992280,
+          "percent": 70,
+          "seq": 332
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2097152,
+          "total": 2992280,
+          "percent": 70,
+          "seq": 333
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2359296,
+          "total": 2992280,
+          "percent": 79,
+          "seq": 334
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2359296,
+          "total": 2992280,
+          "percent": 79,
+          "seq": 335
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2359296,
+          "total": 2992280,
+          "percent": 79,
+          "seq": 336
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2621440,
+          "total": 2992280,
+          "percent": 88,
+          "seq": 337
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2621440,
+          "total": 2992280,
+          "percent": 88,
+          "seq": 338
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2621440,
+          "total": 2992280,
+          "percent": 88,
+          "seq": 339
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2883584,
+          "total": 2992280,
+          "percent": 96,
+          "seq": 340
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2883584,
+          "total": 2992280,
+          "percent": 96,
+          "seq": 341
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2883584,
+          "total": 2992280,
+          "percent": 96,
+          "seq": 342
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2992280,
+          "total": 2992280,
+          "percent": 100,
+          "seq": 343
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2992280,
+          "total": 2992280,
+          "percent": 100,
+          "seq": 344
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2992280,
+          "total": 2992280,
+          "percent": 100,
+          "seq": 345
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2992280,
+          "total": 2992280,
+          "percent": 100,
+          "seq": 346
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2992280,
+          "total": 2992280,
+          "percent": 100,
+          "seq": 347
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "completed": 2992280,
+          "total": 2992280,
+          "percent": 100,
+          "seq": 348
+        },
+        {
+          "phase": "progress",
+          "event": "transfer-finish",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "seq": 349
+        },
+        {
+          "phase": "progress",
+          "event": "transfer-finish",
+          "label": "What You Should Know about the Golden Dawn 3rd",
+          "seq": 350
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-percent",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "percent": 100,
+          "seq": 351
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-finish",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "completed": 2,
+          "total": 2,
+          "seq": 352
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-finish",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "completed": 2,
+          "total": 2,
+          "seq": 353
+        }
+      ],
+      "event_seq": 353,
+      "result": {
+        "ok": false,
+        "code": 1,
+        "command": "@{14,25} | file -add -plugin hydrusnetwork -instance rpi",
+        "error": "Stage 'file' failed with exit code 1",
+        "title": "",
+        "columns": [],
+        "rows": [],
+        "actions": [],
+        "total": 0,
+        "details": {
+          "capabilities": {
+            "tags": false,
+            "select": "command"
+          }
+        },
+        "bulk": {
+          "tags": false,
+          "urls": false
+        }
+      },
+      "logs": "\u2502                     </style>                                                \u2502\n\u2502                                                                             \u2502\n\u2502                     <link rel=\"stylesheet\" href=\"/css/dark-mode.css\">       \u2502\n\u2502                     <script                                                 \u2502\n\u2502             src=\"https://code.jquery.com/jquery-3.6.0.min.js\"               \u2502\n\u2502             integrity=\"sha256-/xUj+3OJU5yExlq6GSYGSHk7tPXikynS7ogEvDej/m4=\" \u2502\n\u2502             crossorigin=\"anonymous\"></script>                               \u2502\n\u2502             <style>p {margin: 0;}</style>                                   \u2502\n\u2502                                                                             \u2502\n\u2502                                                                             \u2502\n\u2502                                                                             \u2502\n\u2502                                                                             \u2502\n\u2502             </head>                                                         \u2502\n\u2502             <body>                                                          \u2502\n\u2502             <nav class=\"navbar navbar-expand-md navbar-dark bg-secondary    \u2502\n\u2502             mb-1\">                                                          \u2502\n\u2502                                                                             \u2502\n\u2502                <a class=\"navbar-brand\" href=\"/index.php\">                   \u2502\n\u2502                 <img src=\"/img/logo.png\"  height=\"30\" alt=\"\">               \u2502\n\u2502               </a>                                                          \u2502\n\u2502               <button class=\"navbar-toggler\" type=\"button\"                  \u2502\n\u2502             data-toggle=\"collapse\" data-target=\"#navbarCollapse\"            \u2502\n\u2502             aria-controls=\"navbarCollapse\" aria-expanded=\"false\"            \u2502\n\u2502             aria-label=\"Toggle navigation\">                                 \u2502\n\u2502                 <span class=\"navbar-toggler-icon\"></span>                   \u2502\n\u2502               </button>                                                     \u2502\n\u2502               <div class=\"collapse navbar-collapse\" id=\"navbarCollapse\">    \u2502\n\u2502                 <ul class=\"navbar-nav mr-auto\">                             \u2502\n\u2502                   <li class=\"nav-item active\">                              \u2502\n\u2502                     <a class=\"nav-link\"                                     \u2502\n\u2502             href=\"/community/app.php/article/news\">NEWS <span               \u2502\n\u2502             class=\"sr-only\">(current)</span></a>                            \u2502\n\u2502                   </li>                                                     \u2502\n\u2502                   <li class=\"nav-item active\">                              \u2502\n\u2502                     <a class=\"nav-link\" href=\"/community/\">FORUM <span      \u2502\n\u2502             class=\"sr-only\">(current)</span></a>                            \u2502\n\u2502                   </li>                                                     \u2502\n\u2502                                                                             \u2502\n\u2502                   <li class=\"nav-item dropdown\">                            \u2502\n\u2502             <a class=\"btn btn-secondary dropdown-toggle\"                    \u2502\n\u2502             href=\"/community/ucp.php?mode=login\" role=\"button\"              \u2502\n\u2502             id=\"dropdownMenuLink\"  aria-haspopup=\"true\"                     \u2502\n\u2502             aria-expanded=\"false\">                                          \u2502\n\u2502                       LOGIN                                                 \u2502\n\u2502                     </a>                                                    \u2502\n\u2502                     <div class=\"dropdown-menu\" aria-labelledby=\"dropdown01\">\u2502\n\u2502                       <a class=\"dropdown-item\"                              \u2502\n\u2502             href=\"/community/ucp.php?mode=register\">Register</a>            \u2502\n\u2502                     </div>                                                  \u2502\n\u2502                   </li>                                                     \u2502\n\u2502                   <li class=\"nav-item dropdown\">                            \u2502\n\u2502                     <a class=\"btn btn-secondary dropdown-tog...             \u2502\n\u2502body_length  20597                                                           \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 libgen download \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502url    https://libgen.gl/get.php?md5=1dd5a9035d6d31ee5b3f0ddea766a132&key=8R\u2026\u2502\n\u2502output C:\\Users\\Admin\\AppData\\Local\\Temp\\libgen-add-6nswegof\\Israel Regardie \u2502\n\u2502       Complete Golden Dawn System Of Magic                                  \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP stream \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           GET                                                         \u2502\n\u2502url              https://libgen.gl/get.php?md5=1dd5a9035d6d31ee5b3f0ddea766a\u2026\u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0         \u2502\n\u2502                 Safari/537.36', 'Referer':                                  \u2502\n\u2502                 'https://libgen.gl/ads.php?md5=1dd5a9035d6d31ee5b3f0ddea766\u2026\u2502\n\u2502follow_redirects True                                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n \u274c Unsupported file type: \n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           GET                                                         \u2502\n\u2502url              https://libgen.gl/ads.php?md5=5847666f75403c9953184447e9b8b\u2026\u2502\n\u2502attempt          1/1                                                         \u2502\n\u2502params           None                                                        \u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36'}                                        \u2502\n\u2502verify           C:\\Forgejo\\Medeia-Macina-API\\.venv\\Lib\\site-packages\\certif\u2026\u2502\n\u2502follow_redirects True                                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500 HTTP request raw \u2500\u2500\u2510\n\u2502params  <not provided>\u2502\n\u2502data    <not provided>\u2502\n\u2502json    <not provided>\u2502\n\u2502content <not provided>\u2502\n\u2502files   <not provided>\u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method         GET                                                           \u2502\n\u2502url            https://libgen.gl/ads.php?md5=5847666f75403c9953184447e9b8bfc4\u2502\n\u2502status         200                                                           \u2502\n\u2502elapsed        0:00:01.537989                                                \u2502\n\u2502content_length None                                                          \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502content_type text/html; charset=UTF-8                                        \u2502\n\u2502body_preview <!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\"  \u2502\n\u2502             \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">      \u2502\n\u2502             <html xmlns=\"http://www.w3.org/1999/xhtml\">                     \u2502\n\u2502             <head>                                                          \u2502\n\u2502                     <meta http-equiv=\"Content-Type\" content=\"text/html;     \u2502\n\u2502             charset=utf-8\" />                                               \u2502\n\u2502                     <META HTTP-EQUIV=\"CACHE-CONTROL\"                        \u2502\n\u2502             CONTENT=\"max-age=604800, must-revalidate\">                      \u2502\n\u2502                     <meta name=\"rating\" content=\"general\">                  \u2502\n\u2502                     <!--<link href=\"/rss/index.php\" rel=\"alternate\"         \u2502\n\u2502             type=\"application/rss+xml\" title=\"News\" />-->                   \u2502\n\u2502                     <link rel=\"shortcut icon\" href=\"/img/favicon.ico\"       \u2502\n\u2502             type=\"image/x-icon\">                                            \u2502\n\u2502                     <title>Library Genesis</title>                          \u2502\n\u2502                                                                             \u2502\n\u2502                     <!-->                                                   \u2502\n\u2502                     <style>                                                 \u2502\n\u2502                             body {behavior: url(\"/csshover3.htc\");}         \u2502\n\u2502                             #menu li .drop {background:url(\"img/drop.gif\")  \u2502\n\u2502             no-repeat right 8px;                                            \u2502\n\u2502                     </style>                                                \u2502\n\u2502                     <!-->                                                   \u2502\n\u2502             <link rel=\"stylesheet\"                                          \u2502\n\u2502             href=\"https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/css/boo\u2026\u2502\n\u2502                                                                             \u2502\n\u2502             <link href=\"/css/font.min.css\" rel=\"stylesheet\">                \u2502\n\u2502             <style>                                                         \u2502\n\u2502             nav.navbar .dropdown:hover > .dropdown-menu {                   \u2502\n\u2502              display: block;                                                \u2502\n\u2502             }                                                               \u2502\n\u2502             .bd-placeholder-img {                                           \u2502\n\u2502                     font-size: 1.125rem;                                    \u2502\n\u2502                     text-anchor: middle;                                    \u2502\n\u2502                     -webkit-user-select: none;                              \u2502\n\u2502                     -moz-user-select: none;                                 \u2502\n\u2502                     -ms-user-select: none;                                  \u2502\n\u2502                     user-select: none;                                      \u2502\n\u2502             }                                                               \u2502\n\u2502             @media (min-width: 768px) {                                     \u2502\n\u2502                                     .bd-placeholder-img-lg {                \u2502\n\u2502                                     font-size: 3.5rem;                      \u2502\n\u2502                             }                                               \u2502\n\u2502                     }                                                       \u2502\n\u2502                                                                             \u2502\n\u2502             .panel-heading .accordion-toggle:after {                        \u2502\n\u2502                 font-family: \"Glyphicons Halflings\";                        \u2502\n\u2502                 content: \"\\e114\";                                           \u2502\n\u2502                 float: right;                                               \u2502\n\u2502                 color: grey;                                                \u2502\n\u2502             }                                                               \u2502\n\u2502             .panel-heading .accordion-toggle.collapsed:after {              \u2502\n\u2502                 content: \"\\e080\";                                           \u2502\n\u2502             }                                                               \u2502\n\u2502             .tooltip-inner {                                                \u2502\n\u2502                 max-width: 350px;                                           \u2502\n\u2502                 width: 350px;                                               \u2502\n\u2502             }                                                               \u2502\n\u2502             h1 {                                                            \u2502\n\u2502                     display: block;                                         \u2502\n\u2502                     font-size: 1.8rem;                                      \u2502\n\u2502                     font-weight: bold;                                      \u2502\n\u2502                     font-family: Georgia, \"Times New Roman\", Times, serif;  \u2502\n\u2502             color: #A00000;                                                 \u2502\n\u2502             }                                                               \u2502\n\u2502             #tablelibgen td {                                               \u2502\n\u2502                     font-family: \"Pt Sans\", Tahoma, Helvetica, sans-serif;  \u2502\n\u2502                     margin: 0;                                              \u2502\n\u2502                     padding: 0em 3px;                                       \u2502\n\u2502                     font-size: 1rem;                                        \u2502\n\u2502             }                                                               \u2502\n\u2502                                                                             \u2502\n\u2502             #tablelibgen1 td {                                              \u2502\n\u2502                     font-family: \"Pt Sans\", Tahoma, Helvetica, sans-serif;  \u2502\n\u2502                     margin: 0;                                              \u2502\n\u2502                     padding: 0em 3px;                                       \u2502\n\u2502                     font-size: 1rem;                                        \u2502\n\u2502             }                                                               \u2502\n\u2502                                                                             \u2502\n\u2502             .taghide {                                                      \u2502\n\u2502                 display: none;                                              \u2502\n\u2502             }                                                               \u2502\n\u2502             .taghide + label ~ div {                                        \u2502\n\u2502                 display: none;                                              \u2502\n\u2502             }                                                               \u2502\n\u2502             /* \u043e\u0444\u043e\u0440\u043c\u043b\u044f\u0435\u043c \u0442\u0435\u043a\u0441\u0442 label */                                     \u2502\n\u2502             .taghide + label {                                              \u2502\n\u2502                 display: inline-block;                                      \u2502\n\u2502             }                                                               \u2502\n\u2502             /* \u0432\u0438\u0434 \u0442\u0435\u043a\u0441\u0442\u0430 label \u043f\u0440\u0438 \u0430\u043a\u0442\u0438\u0432\u043d\u043e\u043c \u043f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0430\u0442\u0435\u043b\u0435 */               \u2502\n\u2502                                                                             \u2502\n\u2502             /* \u043a\u043e\u0433\u0434\u0430 \u0447\u0435\u043a\u0431\u043e\u043a\u0441 \u0430\u043a\u0442\u0438\u0432\u0435\u043d \u043f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0435\u043c \u0431\u043b\u043e\u043a\u0438 \u0441 \u0441\u043e\u0434\u0435\u0440\u0436\u0430\u043d\u0438\u0435\u043c  */     \u2502\n\u2502             .taghide:checked + label + div {                                \u2502\n\u2502                 display: block;                                             \u2502\n\u2502             }                                                               \u2502\n\u2502                                                                             \u2502\n\u2502                                                                             \u2502\n\u2502                                                                             \u2502\n\u2502             /*.navbar {                                                     \u2502\n\u2502                     background-color: #BBBBBB;                              \u2502\n\u2502             }*/                                                             \u2502\n\u2502                     </style>                                                \u2502\n\u2502                                                                             \u2502\n\u2502                     <link rel=\"stylesheet\" href=\"/css/dark-mode.css\">       \u2502\n\u2502                     <script                                                 \u2502\n\u2502             src=\"https://code.jquery.com/jquery-3.6.0.min.js\"               \u2502\n\u2502             integrity=\"sha256-/xUj+3OJU5yExlq6GSYGSHk7tPXikynS7ogEvDej/m4=\" \u2502\n\u2502             crossorigin=\"anonymous\"></script>                               \u2502\n\u2502             <style>p {margin: 0;}</style>                                   \u2502\n\u2502                                                                             \u2502\n\u2502                                                                             \u2502\n\u2502                                                                             \u2502\n\u2502                                                                             \u2502\n\u2502             </head>                                                         \u2502\n\u2502             <body>                                                          \u2502\n\u2502             <nav class=\"navbar navbar-expand-md navbar-dark bg-secondary    \u2502\n\u2502             mb-1\">                                                          \u2502\n\u2502                                                                             \u2502\n\u2502                <a class=\"navbar-brand\" href=\"/index.php\">                   \u2502\n\u2502                 <img src=\"/img/logo.png\"  height=\"30\" alt=\"\">               \u2502\n\u2502               </a>                                                          \u2502\n\u2502               <button class=\"navbar-toggler\" type=\"button\"                  \u2502\n\u2502             data-toggle=\"collapse\" data-target=\"#navbarCollapse\"            \u2502\n\u2502             aria-controls=\"navbarCollapse\" aria-expanded=\"false\"            \u2502\n\u2502             aria-label=\"Toggle navigation\">                                 \u2502\n\u2502                 <span class=\"navbar-toggler-icon\"></span>                   \u2502\n\u2502               </button>                                                     \u2502\n\u2502               <div class=\"collapse navbar-collapse\" id=\"navbarCollapse\">    \u2502\n\u2502                 <ul class=\"navbar-nav mr-auto\">                             \u2502\n\u2502                   <li class=\"nav-item active\">                              \u2502\n\u2502                     <a class=\"nav-link\"                                     \u2502\n\u2502             href=\"/community/app.php/article/news\">NEWS <span               \u2502\n\u2502             class=\"sr-only\">(current)</span></a>                            \u2502\n\u2502                   </li>                                                     \u2502\n\u2502                   <li class=\"nav-item active\">                              \u2502\n\u2502                     <a class=\"nav-link\" href=\"/community/\">FORUM <span      \u2502\n\u2502             class=\"sr-only\">(current)</span></a>                            \u2502\n\u2502                   </li>                                                     \u2502\n\u2502                                                                             \u2502\n\u2502                   <li class=\"nav-item dropdown\">                            \u2502\n\u2502             <a class=\"btn btn-secondary dropdown-toggle\"                    \u2502\n\u2502             href=\"/community/ucp.php?mode=login\" role=\"button\"              \u2502\n\u2502             id=\"dropdownMenuLink\"  aria-haspopup=\"true\"                     \u2502\n\u2502             aria-expanded=\"false\">                                          \u2502\n\u2502                       LOGIN                                                 \u2502\n\u2502                     </a>                                                    \u2502\n\u2502                     <div class=\"dropdown-menu\" aria-labelledby=\"dropdown01\">\u2502\n\u2502                       <a class=\"dropdown-item\"                              \u2502\n\u2502             href=\"/community/ucp.php?mode=register\">Register</a>            \u2502\n\u2502                     </div>                                                  \u2502\n\u2502                   </li>                                                     \u2502\n\u2502                   <li class=\"nav-item dropdown\">                            \u2502\n\u2502                     <a class=\"btn btn-secondary dropdown-tog...             \u2502\n\u2502body_length  20519                                                           \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 libgen download \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502url    https://libgen.gl/get.php?md5=5847666f75403c9953184447e9b8bfc4&key=8L\u2026\u2502\n\u2502output C:\\Users\\Admin\\AppData\\Local\\Temp\\libgen-add-ywda0pws\\What You Should \u2502\n\u2502       Know about the Golden Dawn 3rd                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP stream \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           GET                                                         \u2502\n\u2502url              https://libgen.gl/get.php?md5=5847666f75403c9953184447e9b8b\u2026\u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0         \u2502\n\u2502                 Safari/537.36', 'Referer':                                  \u2502\n\u2502                 'https://libgen.gl/ads.php?md5=5847666f75403c9953184447e9b8\u2026\u2502\n\u2502follow_redirects True                                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n \u274c Unsupported file type:",
+      "created": 1797906388.135986,
+      "updated": 1797906913.4845927,
+      "started": 1797906388.140565,
+      "finished": 1797906913.4845927
+    }
+  ]
+}

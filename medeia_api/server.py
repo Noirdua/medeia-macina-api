@@ -554,10 +554,12 @@ def _run_upload_job(
             is_latest = job_id == _LATEST_JOB_ID
         if is_latest:
             _adopt_job_pipeline_state(job_state)
+        _save_jobs_state()
 
 
 def upload_commit(body: Dict[str, Any]) -> Dict[str, Any]:
     global _LATEST_JOB_ID, _JOB_NUMBER_COUNTER
+    _ensure_jobs_loaded()
     from pathlib import Path
 
     raw_paths = body.get("paths")
@@ -629,13 +631,14 @@ def upload_commit(body: Dict[str, Any]) -> Dict[str, Any]:
     }
     with _JOBS_LOCK:
         done_jobs = [key for key, value in _JOBS.items() if value.get("status") in {"completed", "failed"}]
-        if len(done_jobs) > 20:
-            for key in sorted(done_jobs, key=lambda k: _JOBS[k].get("updated") or 0)[: len(done_jobs) - 20]:
+        if len(done_jobs) > _JOB_HISTORY_LIMIT:
+            for key in sorted(done_jobs, key=lambda k: _JOBS[k].get("updated") or 0)[: len(done_jobs) - _JOB_HISTORY_LIMIT]:
                 _JOBS.pop(key, None)
         _JOB_NUMBER_COUNTER += 1
         job["number"] = _JOB_NUMBER_COUNTER
         _JOBS[job_id] = job
         _LATEST_JOB_ID = job_id
+    _save_jobs_state()
     thread = threading.Thread(
         target=_run_upload_job,
         args=(job_id, normalized_paths, plugin_name, instance_name, tags, targets),
@@ -1172,7 +1175,164 @@ def _adopt_job_pipeline_state(job_state: Any) -> None:
                 pass
 
 
+_JOBS_LOADED = False
+_JOB_HISTORY_LIMIT = 100
+
+
+def _json_safe(value: Any, depth: int = 0) -> Any:
+    if depth > 12:
+        return str(value)
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, dict):
+        result: Dict[str, Any] = {}
+        for key, item in value.items():
+            if str(key).startswith("_"):
+                continue
+            try:
+                result[str(key)] = _json_safe(item, depth + 1)
+            except Exception:
+                continue
+        return result
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(item, depth + 1) for item in list(value)[:500]]
+    try:
+        return str(value)
+    except Exception:
+        return None
+
+
+def _job_for_storage(job: Dict[str, Any]) -> Dict[str, Any]:
+    keys = (
+        "id", "number", "status", "command", "error", "percent", "status_text",
+        "stages", "transfers", "events", "event_seq", "result", "logs",
+        "created", "updated", "started", "finished",
+    )
+    stored: Dict[str, Any] = {}
+    for key in keys:
+        if key in job:
+            stored[key] = _json_safe(job.get(key))
+    logs = stored.get("logs")
+    if isinstance(logs, str) and len(logs) > 200_000:
+        stored["logs"] = logs[-200_000:]
+    events = stored.get("events")
+    if isinstance(events, list) and len(events) > 200:
+        stored["events"] = events[-200:]
+    return stored
+
+
+def _save_jobs_state() -> None:
+    try:
+        from . import jobs_store
+    except Exception:
+        return
+    with _JOBS_LOCK:
+        stored_jobs = [_job_for_storage(job) for job in _JOBS.values()]
+        payload = {
+            "version": 1,
+            "counter": int(_JOB_NUMBER_COUNTER or 0),
+            "latest": str(_LATEST_JOB_ID or ""),
+            "saved_at": time.time(),
+            "jobs": stored_jobs,
+        }
+    jobs_store.save_jobs_history(payload)
+
+
+def _ensure_jobs_loaded() -> None:
+    global _JOBS_LOADED, _JOB_NUMBER_COUNTER, _LATEST_JOB_ID
+    if _JOBS_LOADED:
+        return
+    _JOBS_LOADED = True
+    try:
+        from . import jobs_store
+
+        state = jobs_store.load_jobs_history()
+    except Exception:
+        state = {}
+    if not isinstance(state, dict):
+        return
+    stored_jobs = state.get("jobs")
+    if not isinstance(stored_jobs, list):
+        stored_jobs = []
+    changed = False
+    max_number = 0
+    latest_id = str(state.get("latest") or "")
+    now = time.time()
+    with _JOBS_LOCK:
+        for raw in stored_jobs:
+            if not isinstance(raw, dict):
+                continue
+            job_id = str(raw.get("id") or "").strip()
+            if not job_id:
+                continue
+            job = dict(raw)
+            job["id"] = job_id
+            job.pop("log_stream", None)
+            try:
+                max_number = max(max_number, int(job.get("number") or 0))
+            except Exception:
+                pass
+            status = str(job.get("status") or "failed").strip().lower()
+            if status in {"queued", "running"}:
+                job["status"] = "failed"
+                job["error"] = "API restarted before this job finished."
+                job["status_text"] = "Interrupted by API restart"
+                job["updated"] = now
+                job["finished"] = job.get("finished") or now
+                for stage in job.get("stages") or []:
+                    if isinstance(stage, dict) and stage.get("state") in {"queued", "running"}:
+                        stage["state"] = "failed"
+                        stage["status"] = "Interrupted"
+                changed = True
+            _JOBS[job_id] = job
+        try:
+            stored_counter = int(state.get("counter") or 0)
+        except Exception:
+            stored_counter = 0
+        _JOB_NUMBER_COUNTER = max(_JOB_NUMBER_COUNTER, stored_counter, max_number)
+        if latest_id and latest_id in _JOBS:
+            _LATEST_JOB_ID = latest_id
+        elif _JOBS:
+            newest = max(
+                _JOBS.values(),
+                key=lambda item: (float(item.get("updated") or 0), float(item.get("created") or 0)),
+            )
+            _LATEST_JOB_ID = str(newest.get("id") or "")
+    if changed:
+        _save_jobs_state()
+
+
+def _clear_jobs_history() -> Dict[str, Any]:
+    global _LATEST_JOB_ID
+    _ensure_jobs_loaded()
+    with _JOBS_LOCK:
+        active_ids = {
+            key for key, job in _JOBS.items()
+            if str(job.get("status") or "").lower() in {"queued", "running"}
+        }
+        removed = [key for key in _JOBS.keys() if key not in active_ids]
+        for key in removed:
+            _JOBS.pop(key, None)
+        if _LATEST_JOB_ID in removed:
+            remaining = [
+                job for job in _JOBS.values()
+                if str(job.get("status") or "").lower() in {"queued", "running"}
+            ]
+            if remaining:
+                newest = max(remaining, key=lambda item: float(item.get("updated") or 0))
+                _LATEST_JOB_ID = str(newest.get("id") or "")
+            else:
+                _LATEST_JOB_ID = ""
+    _save_jobs_state()
+    payload = _jobs_list_payload()
+    payload["cleared"] = len(removed)
+    return payload
+
+
 def _jobs_list_payload() -> Dict[str, Any]:
+    _ensure_jobs_loaded()
     with _JOBS_LOCK:
         ordered = sorted(
             _JOBS.values(),
@@ -1202,6 +1362,7 @@ def _jobs_list_payload() -> Dict[str, Any]:
 
 
 def _job_snapshot(job_id: str, *, since: int = 0) -> Optional[Dict[str, Any]]:
+    _ensure_jobs_loaded()
     with _JOBS_LOCK:
         job = _JOBS.get(job_id)
         if not job:
@@ -1496,6 +1657,7 @@ def _run_job(
             is_latest = job_id == _LATEST_JOB_ID
         if is_latest:
             _adopt_job_pipeline_state(job_state)
+        _save_jobs_state()
 
 
 def _start_job(
@@ -1506,6 +1668,7 @@ def _start_job(
     seed_table: Optional[Any] = None,
 ) -> Dict[str, Any]:
     global _LATEST_JOB_ID, _JOB_NUMBER_COUNTER
+    _ensure_jobs_loaded()
     labels = _preview_pipe_labels(tokens)
     now = time.time()
     job_id = uuid.uuid4().hex[:12]
@@ -1541,13 +1704,14 @@ def _start_job(
     }
     with _JOBS_LOCK:
         done_jobs = [key for key, value in _JOBS.items() if value.get("status") in {"completed", "failed"}]
-        if len(done_jobs) > 20:
-            for key in sorted(done_jobs, key=lambda k: _JOBS[k].get("updated") or 0)[: len(done_jobs) - 20]:
+        if len(done_jobs) > _JOB_HISTORY_LIMIT:
+            for key in sorted(done_jobs, key=lambda k: _JOBS[k].get("updated") or 0)[: len(done_jobs) - _JOB_HISTORY_LIMIT]:
                 _JOBS.pop(key, None)
         _JOB_NUMBER_COUNTER += 1
         job["number"] = _JOB_NUMBER_COUNTER
         _JOBS[job_id] = job
         _LATEST_JOB_ID = job_id
+    _save_jobs_state()
     thread = threading.Thread(
         target=_run_job,
         args=(
@@ -3357,6 +3521,7 @@ class Handler(BaseHTTPRequestHandler):
             "/upload/stage",
             "/upload/commit",
             "/mpv/play",
+            "/jobs/clear",
             "/token",
         }:
             self._send(404, {"ok": False, "error": "Not found"})
@@ -3412,6 +3577,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/tools/run":
                 self._send(200, run_plugin_tool(body))
+                return
+            if path == "/jobs/clear":
+                self._send(200, _clear_jobs_history())
                 return
             if path == "/token":
                 self._send(200, update_api_token(body))
