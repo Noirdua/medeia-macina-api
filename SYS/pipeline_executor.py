@@ -2017,6 +2017,8 @@ class PipelineExecutor:
             try:
                 if hasattr(ctx, "set_current_stage_table"):
                     ctx.set_current_stage_table(None)
+                if hasattr(ctx, "set_result_message"):
+                    ctx.set_result_message("")
             except Exception:
                 logger.exception(
                     "Failed to clear current_stage_table in execute_tokens"
@@ -3016,10 +3018,16 @@ class PipelineExecutor:
             try:
                 from SYS.pipeline_state import set_last_execution_result
 
+                result_message = ""
+                try:
+                    result_message = str(ctx.get_result_message() or "") if hasattr(ctx, "get_result_message") else ""
+                except Exception:
+                    result_message = ""
                 set_last_execution_result(
                     status=pipeline_status,
                     error=pipeline_error,
                     command_text=pipeline_text,
+                    message=result_message,
                 )
             except Exception:
                 logger.exception(

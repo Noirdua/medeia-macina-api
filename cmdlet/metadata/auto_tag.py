@@ -1313,6 +1313,14 @@ class Auto_Tag(Cmdlet):
                 pass
             _close_progress()
             _display_auto_tag_items(display_items)
+            try:
+                preview_count = sum(
+                    len([t for t in (getattr(item, "tag", None) or []) if str(t).strip()])
+                    for item in display_items
+                )
+                ctx.set_result_message(f"Preview: {preview_count} tag{'s' if preview_count != 1 else ''} across {len(items)} item{'s' if len(items) != 1 else ''}.")
+            except Exception:
+                pass
             return 0
 
         from PluginCore.registry import get_plugin
@@ -1389,6 +1397,26 @@ class Auto_Tag(Cmdlet):
                 ("missed", books_missed),
             ],
         )
+        updated_hashes = {
+            str(h)
+            for entries in pending.values()
+            for h, _add_tags, _remove_tags in entries
+            if str(h or "").strip()
+        }
+        updated_items = len(updated_hashes)
+        try:
+            if added:
+                ctx.set_result_message(
+                    f"Applied {added} tag{'s' if added != 1 else ''} to "
+                    f"{updated_items} item{'s' if updated_items != 1 else ''}."
+                )
+            else:
+                ctx.set_result_message(
+                    f"No new tags applied to {updated_items or len(items)} "
+                    f"item{'s' if (updated_items or len(items)) != 1 else ''}."
+                )
+        except Exception:
+            pass
         if ambiguous_books and _publish_book_candidates(ambiguous_books, config or {}):
             _close_progress()
             return 0

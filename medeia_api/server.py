@@ -1110,6 +1110,7 @@ def _execute_tokens_payload(
             get_last_result_table() is not before_table
             or get_display_table() is not before_display
         )
+        result_message = str(result.get("message") or "").strip()
         if code == 0 and not changed:
             payload = {
                 "ok": True,
@@ -1122,7 +1123,7 @@ def _execute_tokens_payload(
                 "actions": [],
                 "details": {"capabilities": {"tags": False, "select": "command"}},
                 "empty": True,
-                "message": "No results found." if _is_search_command(tokens) else "",
+                "message": result_message or ("No results found." if _is_search_command(tokens) else ""),
             }
         else:
             payload = {
@@ -1132,6 +1133,8 @@ def _execute_tokens_payload(
                 "error": str(result.get("error") or ""),
                 **_table_payload(),
             }
+            if result_message:
+                payload["message"] = result_message
         if not payload["ok"] and not payload["error"]:
             payload["error"] = f"Command failed ({code})"
         return payload
@@ -1162,6 +1165,7 @@ def _adopt_job_pipeline_state(job_state: Any) -> None:
         "last_selection",
         "current_stage_table",
         "last_execution_result",
+        "last_result_message",
         "result_table_history",
         "result_table_forward",
         "pipeline_values",
@@ -2861,8 +2865,8 @@ def pipe_row(
     targets: Optional[Any] = None,
 ) -> Dict[str, Any]:
     act = str(action or "add").strip().lower()
-    if act != "add":
-        raise ValueError("Only add is supported as a pipe follow-up.")
+    if act not in {"add", "scrape", "auto", "autotag", "metadata-auto"}:
+        raise ValueError("Unsupported pipe follow-up action.")
     raw_indices = indices if isinstance(indices, list) and indices else [index]
     selected: List[int] = []
     for raw in raw_indices:
@@ -2889,6 +2893,13 @@ def pipe_row(
             seed_items = items[:] if items else None
     target_plugin = str(plugin or "").strip()
     instance_name = str(instance or "").strip()
+    if act in {"scrape", "auto", "autotag", "metadata-auto"}:
+        if len(selected) == 1:
+            selection_token = f"@{selected[0]}"
+        else:
+            selection_token = "@{" + ",".join(str(value) for value in selected) + "}"
+        tokens = [selection_token, "|", "metadata", "-add", "-auto"]
+        return _start_job(" ".join(tokens), tokens, seed_items=seed_items)
     if not target_plugin:
         raise ValueError("Choose a destination plugin.")
     configured_instances: List[str] = []
@@ -2979,6 +2990,9 @@ def pipe_row(
         selection_token = f"@{selected[0]}"
     else:
         selection_token = "@{" + ",".join(str(value) for value in selected) + "}"
+    if act in {"scrape", "auto", "autotag", "metadata-auto"}:
+        tokens = [selection_token, "|", "metadata", "-add", "-auto"]
+        return _start_job(" ".join(tokens), tokens, seed_items=seed_items)
     tokens = [selection_token, "|", "file", "-add", "-plugin", target_plugin]
     if instance_name:
         tokens.extend(["-instance", instance_name])

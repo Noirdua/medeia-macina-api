@@ -215,6 +215,7 @@ class PipelineState:
     pipeline_stop: Optional[Dict[str, Any]] = None
     live_progress: Any = None
     last_execution_result: Dict[str, Any] = field(default_factory=dict)
+    last_result_message: str = ""
     progress_event_callback: Any = None
 
     def reset(self) -> None:
@@ -243,6 +244,7 @@ class PipelineState:
         self.pipeline_stop = None
         self.live_progress = None
         self.last_execution_result = {}
+        self.last_result_message = ""
         self.progress_event_callback = None
 
 
@@ -447,11 +449,22 @@ def load_value(key: str, default: Any = None) -> Any:
 # ---------------------------------------------------------------------------
 
 
+def set_result_message(message: Any) -> None:
+    state = _get_pipeline_state()
+    state.last_result_message = str(message or "").strip()
+
+
+def get_result_message() -> str:
+    state = _get_pipeline_state()
+    return str(getattr(state, "last_result_message", "") or "").strip()
+
+
 def set_last_execution_result(
     *,
     status: str,
     error: str = "",
     command_text: str = "",
+    message: str = "",
 ) -> None:
     state = _get_pipeline_state()
     text_status = str(status or "").strip().lower() or "unknown"
@@ -460,6 +473,7 @@ def set_last_execution_result(
         "success": text_status in {"completed", "paused_selection"},
         "error": str(error or "").strip(),
         "command_text": str(command_text or "").strip(),
+        "message": str(message or "").strip(),
         "finished_at": time.time(),
     }
 
@@ -1380,6 +1394,8 @@ __all__ = [
     # Execution result
     "set_last_execution_result",
     "get_last_execution_result",
+    "set_result_message",
+    "get_result_message",
     # Pending pipeline tail
     "set_pending_pipeline_tail",
     "get_pending_pipeline_tail",

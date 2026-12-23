@@ -425,6 +425,30 @@ def _prepare_metadata(
         except Exception:
             tags_from_result = []
 
+    # Plugin-declared taggable columns/metadata (e.g. Author / ISBN).
+    try:
+        plugin_key = ""
+        if isinstance(result, dict):
+            plugin_key = str(result.get("table") or result.get("plugin") or "").strip()
+        else:
+            plugin_key = str(getattr(result, "table", None) or getattr(result, "plugin", None) or "").strip()
+        if not plugin_key:
+            plugin_key = str(getattr(pipe_obj, "plugin", None) or getattr(pipe_obj, "table", None) or "").strip()
+        if plugin_key:
+            from PluginCore.registry import get_plugin
+
+            plugin_obj = get_plugin(plugin_key, config)
+            tags_fn = getattr(plugin_obj, "tags_from_result", None)
+            if callable(tags_fn):
+                existing_lower = {str(tag).strip().lower() for tag in tags_from_result}
+                for extra_tag in tags_fn(result) or []:
+                    extra_text = str(extra_tag or "").strip()
+                    if extra_text and extra_text.lower() not in existing_lower:
+                        existing_lower.add(extra_text.lower())
+                        tags_from_result.append(extra_text)
+    except Exception:
+        pass
+
     url_from_result = Add_File._get_url(result, pipe_obj)
 
     def _has_namespace_tag(tags: Sequence[str], namespace: str) -> bool:

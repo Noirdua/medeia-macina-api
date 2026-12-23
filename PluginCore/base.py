@@ -243,6 +243,75 @@ class Plugin(ABC):
     # String or sequence of strings. Example: ("Get an API key at https://example.com/api",)
     CONFIG_HELP: Sequence[str] | str = ()
 
+    # Map displayed result columns / metadata keys to tag namespaces for add-file.
+    # Example: {"Author": "author", "ISBN": "isbn"} produces author:NAME / isbn:NUMBER
+    # tags automatically when a result is piped into file -add.
+    TAGGABLE_COLUMNS: Dict[str, str] = {}
+
+    def tags_from_result(self, result: Any) -> List[str]:
+        """Return tags derived from declared taggable columns/metadata fields."""
+        mapping = getattr(type(self), "TAGGABLE_COLUMNS", {}) or {}
+        if not isinstance(mapping, dict) or not mapping:
+            return []
+        folded = {
+            str(key or "").strip().lower(): str(value or key or "").strip().lower()
+            for key, value in mapping.items()
+            if key is not None and value is not False
+        }
+        tags: List[str] = []
+        seen: set[str] = set()
+
+        def add_value(namespace: str, raw: Any) -> None:
+            ns = str(namespace or "").strip().lower()
+            if not ns:
+                return
+            values: List[str] = []
+            if isinstance(raw, (list, tuple, set)):
+                values = [str(item or "").strip() for item in raw]
+            else:
+                text = str(raw or "").strip()
+                if text:
+                    if ns == "isbn":
+                        values = re.findall(r"(?:97[89][\d-]{10,17}|\d{9}[\dXx])", text)
+                    else:
+                        values = re.split(r"\s*[;|]\s*", text)
+            for value in values:
+                text = str(value or "").strip()
+                if not text:
+                    continue
+                if ns == "isbn":
+                    text = text.replace("-", "").upper()
+                tag = f"{ns}:{text}"
+                key = tag.lower()
+                if key not in seen:
+                    seen.add(key)
+                    tags.append(tag)
+
+        if isinstance(result, dict):
+            columns = result.get("columns")
+            blocks = [result.get("full_metadata"), result.get("metadata"), result]
+        else:
+            columns = getattr(result, "columns", None)
+            blocks = [
+                getattr(result, "full_metadata", None),
+                getattr(result, "metadata", None),
+            ]
+        for pair in columns or []:
+            if not isinstance(pair, (list, tuple)) or len(pair) < 2:
+                continue
+            label = str(pair[0] or "").strip().lower()
+            namespace = folded.get(label)
+            if namespace:
+                add_value(namespace, pair[1])
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+            for key, value in block.items():
+                namespace = folded.get(str(key or "").strip().lower())
+                if namespace:
+                    add_value(namespace, value)
+        return tags
+
     # Optional allow-list of inline query field keys shown in search UIs.
     # None = show all plugin query fields; empty tuple = no search fields.
     SEARCH_QUERY_FIELD_KEYS: Optional[Sequence[str]] = None
