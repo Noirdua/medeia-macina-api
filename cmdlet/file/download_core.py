@@ -984,10 +984,6 @@ from .download_storage import (  # noqa: E402
     _canonicalize_url_for_storage,
     _preflight_url_duplicate,
     _preflight_explicit_url_duplicates,
-    _download_supported_urls,
-    _maybe_show_playlist_table,
-    _maybe_show_format_table_for_single_url,
-    _run_streaming_urls,
 )
 
 Download_File._emit_plugin_items = _emit_plugin_items
@@ -1032,9 +1028,5 @@ Download_File._filter_supported_urls = staticmethod(_filter_supported_urls)
 Download_File._canonicalize_url_for_storage = staticmethod(_canonicalize_url_for_storage)
 Download_File._preflight_url_duplicate = staticmethod(_preflight_url_duplicate)
 Download_File._preflight_explicit_url_duplicates = _preflight_explicit_url_duplicates
-Download_File._download_supported_urls = _download_supported_urls
-Download_File._maybe_show_playlist_table = _maybe_show_playlist_table
-Download_File._maybe_show_format_table_for_single_url = _maybe_show_format_table_for_single_url
-Download_File._run_streaming_urls = _run_streaming_urls
 
 CMDLET = Download_File()

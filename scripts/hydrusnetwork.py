@@ -158,64 +158,6 @@ def run_git_pull(git: str, dest: Path) -> None:
     subprocess.run([git, "-C", str(dest), "pull", "--ff-only"], check=True)
 
 
-def _sanitize_store_name(name: str) -> str:
-    clean = "".join(ch for ch in name if ch.isalnum() or ch in {"-", "_"})
-    return clean or "hydrus"
-
-
-def update_medios_config(hydrus_path: Path) -> bool:
-    """Attempt to update Medios-Macina root configuration with the hydrus path.
-    
-    We look for an existing hydrusnetwork backend entry and attach the gitclone
-    path to that backend. This avoids hard-coded store names such as "hydrus" or
-    "hn-local" so users can pick their own alias.
-    """
-    script_dir = Path(__file__).resolve().parent
-    root = script_dir.parent
-    db_path = root / "medios.db"
-    hydrus_abs_path = str(hydrus_path.resolve())
-
-    if not db_path.exists():
-        return False
-
-    try:
-        import sqlite3
-
-        with sqlite3.connect(str(db_path), timeout=30.0) as conn:
-            conn.row_factory = sqlite3.Row
-            cur = conn.cursor()
-
-            cur.execute(
-                "SELECT DISTINCT item_name FROM config WHERE category='plugin' AND subtype='hydrusnetwork'"
-            )
-            rows = [row[0] for row in cur.fetchall() if row[0]]
-
-            if not rows:
-                store_name = _sanitize_store_name(hydrus_path.name)
-                cur.execute(
-                    "INSERT OR REPLACE INTO config (category, subtype, item_name, key, value) VALUES (?, ?, ?, ?, ?)",
-                    ('plugin', 'hydrusnetwork', store_name, 'name', store_name)
-                )
-                rows = [store_name]
-
-            for name in rows:
-                cur.execute(
-                    "INSERT OR REPLACE INTO config (category, subtype, item_name, key, value) VALUES (?, ?, ?, ?, ?)",
-                    ('plugin', 'hydrusnetwork', name, 'gitclone', hydrus_abs_path)
-                )
-
-            conn.commit()
-            logging.info(
-                "✅ Linked Hydrus installation in medios.db for [%s] (gitclone=\"%s\")",
-                rows,
-                hydrus_abs_path,
-            )
-            return True
-    except Exception as e:
-        logging.error("Failed to update medios.db: %s", e)
-        return False
-
-
 def download_and_extract_zip(
     repo_url: str,
     dest: Path,
@@ -1321,10 +1263,6 @@ def main(argv: Optional[list[str]] = None) -> int:
             except Exception as exc:
                 logging.error("Failed to obtain repository (ZIP): %s", exc)
                 return 7
-
-        # Auto-link to Medios-Macina if possible
-        if obtained:
-            update_medios_config(dest)
 
         # Post-obtain setup: create repository-local venv (unless disabled)
         if not getattr(args, "no_venv", False):

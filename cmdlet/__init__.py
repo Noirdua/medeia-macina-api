@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from typing import Any, Callable, Dict, Iterable, Iterator, Sequence
 from importlib import import_module as _import_module
+
+logger = logging.getLogger(__name__)
 
 # A cmdlet is a callable taking (result, args, config) -> int
 Cmdlet = Callable[[Any, Sequence[str], Dict[str, Any]], int]
@@ -72,6 +75,7 @@ def resolve_cmdlet(cmd_name: str) -> Cmdlet | None:
             REGISTRY[registered_name] = run_fn
         return REGISTRY.get(key) or run_fn
     except Exception:
+        logger.exception("Failed to import cmdlet %s", cmd_name)
         return None
 
 

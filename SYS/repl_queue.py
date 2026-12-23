@@ -81,13 +81,6 @@ def repl_state_is_alive(root: Path, *, max_age_seconds: float = 3.0) -> bool:
         return False
 
 
-def _legacy_repl_queue_glob(root: Path) -> list[Path]:
-    log_dir = Path(root) / "Log"
-    if not log_dir.exists():
-        return []
-    return list(log_dir.glob("medeia-repl-queue-*.json"))
-
-
 def enqueue_repl_command(
     root: Path,
     command: str,
@@ -118,15 +111,11 @@ def enqueue_repl_command(
 
 def pop_repl_commands(root: Path, *, limit: int = 8) -> List[Dict[str, Any]]:
     queue_dir = repl_queue_dir(root)
-    legacy_entries = _legacy_repl_queue_glob(root)
-    if not queue_dir.exists() and not legacy_entries:
+    if not queue_dir.exists():
         return []
 
     items: List[Dict[str, Any]] = []
-    entries: List[Path] = []
-    if queue_dir.exists():
-        entries.extend(queue_dir.glob("*.json"))
-    entries.extend(legacy_entries)
+    entries: List[Path] = list(queue_dir.glob("*.json"))
 
     def _sort_key(path: Path) -> tuple[float, str]:
         try:

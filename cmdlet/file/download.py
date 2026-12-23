@@ -52,8 +52,4 @@ from .download_storage import (
     _canonicalize_url_for_storage,
     _preflight_url_duplicate,
     _preflight_explicit_url_duplicates,
-    _download_supported_urls,
-    _maybe_show_playlist_table,
-    _maybe_show_format_table_for_single_url,
-    _run_streaming_urls,
 )

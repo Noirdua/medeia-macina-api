@@ -302,12 +302,6 @@ def _save_api_config(body: Dict[str, Any]) -> Dict[str, Any]:
         else:
             value = "" if raw_value is None else str(raw_value)
         _config_case_set(block, key, value)
-    for legacy_key in list(block.keys()):
-        if str(legacy_key or "").strip().lower() in {"enabled", "frontend", "instance"}:
-            try:
-                del block[legacy_key]
-            except Exception:
-                pass
     plugin_section[block_key or "api"] = block
     save_config(config)
     _call_refresh_handler_settings()

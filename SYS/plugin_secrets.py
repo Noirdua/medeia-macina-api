@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from SYS.config_crypto import _ENCRYPTED_PREFIX, decrypt_config_value, decrypt_value, encrypt_value, is_secret_key
 
@@ -121,61 +121,3 @@ def save_plugin_secrets(plugin_name: str, instances: Dict[str, Dict[str, Any]]) 
         return True
     except Exception:
         return False
-
-
-def migrate_plugin_secrets_from_db(conn) -> List[str]:
-    """Move secret values out of config_plugin rows into per-plugin files."""
-    migrated: List[str] = []
-    try:
-        rows = conn.execute("SELECT plugin, instance, document FROM config_plugin").fetchall()
-    except Exception:
-        return migrated
-    grouped: Dict[str, Dict[str, Dict[str, str]]] = {}
-    for plugin, instance, document in rows:
-        plugin_name = str(plugin or "").strip()
-        instance_name = str(instance or "").strip() or "default"
-        if not plugin_name or plugin_dir_for(plugin_name) is None:
-            continue
-        if isinstance(document, str):
-            try:
-                doc = json.loads(document)
-            except Exception:
-                continue
-        elif isinstance(document, dict):
-            doc = dict(document)
-        else:
-            continue
-        if not isinstance(doc, dict):
-            continue
-        changed = False
-        secrets_for_row: Dict[str, str] = {}
-        for key in list(doc.keys()):
-            key_text = str(key)
-            if not is_secret_key(plugin_name, key_text):
-                continue
-            value = doc.get(key)
-            if value in (None, ""):
-                continue
-            plain = value
-            if isinstance(value, str):
-                if value.startswith(_ENCRYPTED_PREFIX):
-                    decrypted = decrypt_config_value(value, "plugin", plugin_name, key_text)
-                    if not decrypted or str(decrypted).startswith(_ENCRYPTED_PREFIX):
-                        # Keep undecryptable legacy values untouched for manual recovery.
-                        continue
-                    plain = decrypted
-            if isinstance(plain, str) and plain:
-                secrets_for_row[key_text] = plain
-                doc.pop(key, None)
-                changed = True
-        if secrets_for_row:
-            grouped.setdefault(plugin_name, {}).setdefault(instance_name, {}).update(secrets_for_row)
-        if changed:
-            conn.execute(
-                "UPDATE config_plugin SET document = ? WHERE plugin = ? AND instance = ?",
-                (json.dumps(doc, ensure_ascii=False), plugin, instance),
-            )
-    for plugin_name, instances in grouped.items():
-        if save_plugin_secrets(plugin_name, instances):
-            migrated.append(plugin_name)
-    return migrated

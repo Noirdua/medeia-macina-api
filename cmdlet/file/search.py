@@ -1199,7 +1199,6 @@ class search_file(Cmdlet):
                         "search-file",
                         title=f"Search: {query}",
                         description=f"Query: {query}",
-                        pipe=ctx.get_current_command_text(),
                     )
 
                 results_list = []

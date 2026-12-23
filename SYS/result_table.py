@@ -558,13 +558,7 @@ def _format_duration_hms(duration: Any) -> str:
 
 @dataclass(frozen=True)
 class TableColumn:
-    """Reusable column specification.
-
-    This is intentionally separate from `ResultColumn`:
-    - `ResultColumn` is a rendered (name,value) pair attached to a single row.
-    - `TableColumn` is a reusable extractor/formatter used to build rows consistently
-      across cmdlets and stores.
-    """
+    """Reusable column extractor used to build rows across cmdlets and stores."""
 
     key: str
     header: str

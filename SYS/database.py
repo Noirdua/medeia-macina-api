@@ -92,22 +92,6 @@ class Database:
     def _create_tables(self):
         cursor = self.conn.cursor()
         
-        # Config table: stores all settings previously in config.conf
-        # category: global, store, provider, tool, networking
-        # subtype: e.g., hydrusnetwork, folder, alldebrid
-        # item_name: e.g., hn-local, default
-        # key: the setting key
-        # value: the setting value (serialized to string)
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS config (
-                category TEXT,
-                subtype TEXT,
-                item_name TEXT,
-                key TEXT,
-                value TEXT,
-                PRIMARY KEY (category, subtype, item_name, key)
-            )
-        """)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS config_global (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -538,84 +522,6 @@ def save_config_value(category: str, subtype: str, item_name: str, key: str, val
     except Exception:
         pass
 
-def rows_to_config(rows) -> Dict[str, Any]:
-    """Convert DB rows (category, subtype, item_name, key, value) into a config dict.
-
-    This central helper is used by `get_config_all` and callers that need to
-    parse rows fetched with a transaction connection to avoid nested lock
-    acquisitions.
-    """
-    config: Dict[str, Any] = {}
-    for row in rows:
-        cat = row['category']
-        sub = row['subtype']
-        name = row['item_name']
-        key = row['key']
-        val = row['value']
-
-        # Drop legacy folder store entries (folder store is removed).
-        if cat == 'store' and str(sub).strip().lower() == 'folder':
-            continue
-
-        # JSON only. Values that are not JSON stay raw strings.
-        # Decrypt encrypted values before use.
-        try:
-            from SYS.config_crypto import decrypt_config_value
-            val = decrypt_config_value(str(val or ""), cat, sub, key)
-        except Exception:
-            pass
-        parsed_val = val
-        try:
-            if isinstance(val, str):
-                s = val.strip()
-                if s == "":
-                    parsed_val = ""
-                else:
-                    first = s[0]
-                    lowered = s.lower()
-                    if first in ('{', '[', '"') or lowered in ('true', 'false', 'null') or __import__('re').fullmatch(r'-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?', s):
-                        try:
-                            parsed_val = json.loads(val)
-                        except Exception:
-                            parsed_val = val
-                    else:
-                        parsed_val = val
-            else:
-                try:
-                    parsed_val = json.loads(val)
-                except Exception:
-                    # Non-string values can sometimes be bytes or Python literals; try decoding when appropriate
-                    try:
-                        if isinstance(val, (bytes, bytearray)):
-                            parsed_val = json.loads(val.decode('utf-8', errors='replace'))
-                        else:
-                            parsed_val = val
-                    except Exception:
-                        parsed_val = val
-        except Exception as exc:
-            logger.debug("rows_to_config: failed to parse value for key %s; using raw value", key, exc_info=True)
-            parsed_val = val
-
-        if cat == 'global':
-            config[key] = parsed_val
-        else:
-            # Modular structure: config[category][subtype][item_name?][key]
-            if cat == 'plugin':
-                cat_dict = config.setdefault('plugin', {})
-                sub_dict = cat_dict.setdefault(sub, {})
-                if str(name or '').strip().lower() == 'default':
-                    sub_dict[key] = parsed_val
-                else:
-                    name_dict = sub_dict.setdefault(name, {})
-                    name_dict[key] = parsed_val
-            elif cat in ('provider', 'store', 'tool'):
-                config.setdefault(cat, {}).setdefault(sub, {})[key] = parsed_val
-            else:
-                config.setdefault(cat, {})[key] = parsed_val
-
-    return config
-
-
 def _decode_config_scalar(value: Any) -> Any:
     if not isinstance(value, str):
         return value
@@ -822,74 +728,9 @@ def write_config_documents(conn, config: Dict[str, Any]) -> int:
     return count
 
 
-def _fold_legacy_config(config: Dict[str, Any]) -> Dict[str, Any]:
-    """Move pre-plugin store/provider/tool blocks into plugin documents."""
-    plugins = config.get("plugin")
-    if not isinstance(plugins, dict):
-        plugins = {}
-        config["plugin"] = plugins
-    legacy = {}
-    for section_name in ("store", "provider", "tool"):
-        section = config.pop(section_name, None)
-        if isinstance(section, dict):
-            legacy[section_name] = section
-    debrid = None
-    store = legacy.get("store") or {}
-    provider = legacy.get("provider") or {}
-    if isinstance(store.get("debrid"), dict):
-        debrid = store.get("debrid")
-    elif isinstance(provider.get("alldebrid"), dict):
-        debrid = provider.get("alldebrid")
-    if isinstance(debrid, dict) and debrid:
-        target = plugins.get("alldebrid")
-        if not isinstance(target, dict):
-            target = {}
-        for key, value in debrid.items():
-            target.setdefault(key, value)
-        plugins["alldebrid"] = target
-    for section in legacy.values():
-        for name, block in section.items():
-            if str(name) in {"debrid", "alldebrid"}:
-                continue
-            if isinstance(block, dict) and str(name) not in plugins:
-                plugins[str(name)] = block
-    if not plugins:
-        config.pop("plugin", None)
-    return config
-
-
-def _documents_initialized(conn) -> bool:
-    cur = conn.cursor()
-    try:
-        cur.execute("SELECT 1 FROM config_global LIMIT 1")
-        if cur.fetchone():
-            return True
-        cur.execute("SELECT 1 FROM config_plugin LIMIT 1")
-        return cur.fetchone() is not None
-    finally:
-        cur.close()
-
-
 def get_config_all() -> Dict[str, Any]:
-    """Retrieve configuration as JSON documents, migrating the old EAV table once."""
+    """Retrieve configuration from the document tables."""
     with db.transaction() as conn:
-        if not _documents_initialized(conn):
-            cur = conn.cursor()
-            try:
-                cur.execute("SELECT category, subtype, item_name, key, value FROM config")
-                rows = cur.fetchall()
-            except Exception:
-                rows = []
-            finally:
-                cur.close()
-            if rows:
-                migrated = _fold_legacy_config(rows_to_config(rows))
-                write_config_documents(conn, migrated)
-                cur = conn.cursor()
-                try:
-                    cur.execute("DELETE FROM config")
-                finally:
-                    cur.close()
         return read_config_documents(conn)
 
 

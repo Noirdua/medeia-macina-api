@@ -518,11 +518,6 @@ def main() -> int:
         help="Only run 'playwright install' (skips dependency installation)",
     )
     parser.add_argument(
-        "--no-delegate",
-        action="store_true",
-        help="Legacy no-op retained for wrapper compatibility; Python bootstrap is always the canonical entry point.",
-    )
-    parser.add_argument(
         "-q",
         "--quiet",
         action="store_true",
@@ -919,74 +914,6 @@ def main() -> int:
             return 1
         return 0
 
-    def _update_config_value(root: Path, key: str, value: str) -> bool:
-        db_path = root / "medios.db"
-        config_path = root / "config.conf"
-
-        # Try database first
-        if db_path.exists():
-            try:
-                import sqlite3
-                with sqlite3.connect(str(db_path), timeout=30.0) as conn:
-                    conn.row_factory = sqlite3.Row
-                    cur = conn.cursor()
-
-                    # Find all existing hydrusnetwork instance names
-                    cur.execute(
-                        "SELECT DISTINCT item_name FROM config WHERE category='plugin' AND subtype='hydrusnetwork'"
-                    )
-                    rows = cur.fetchall()
-                    item_names = [r[0] for r in rows if r[0]]
-
-                    if not item_names:
-                        # Only create if none exist. Use a sensible name from the path if possible.
-                        # We don't have the hydrus_path here easily, but we can try to find it.
-                        # For now, if we are in bootstrap, we might just be setting a global.
-                        # But this function is specifically for instance settings.
-                        # Let's use 'home' instead of 'hydrus' as it's the standard default.
-                        item_name = "home"
-                        cur.execute(
-                            "INSERT OR REPLACE INTO config (category, subtype, item_name, key, value) VALUES (?, ?, ?, ?, ?)",
-                            ('plugin', 'hydrusnetwork', item_name, 'NAME', item_name)
-                        )
-                        item_names = [item_name]
-
-                    # Update all existing instances with this key/value
-                    for name in item_names:
-                        cur.execute(
-                            "INSERT OR REPLACE INTO config (category, subtype, item_name, key, value) VALUES (?, ?, ?, ?, ?)",
-                            ('plugin', 'hydrusnetwork', name, key, value)
-                        )
-
-                    conn.commit()
-                    return True
-            except Exception as e:
-                print(f"Error updating database config: {e}")
-
-        # Fallback to config.conf
-        if not config_path.exists():
-            fallback = root / "config.conf.remove"
-            if fallback.exists():
-                shutil.copy(fallback, config_path)
-            else:
-                return False
-        try:
-            content = config_path.read_text(encoding="utf-8")
-            pattern = rf'^(\s*{re.escape(key)}\s*=\s*)(.*)$'
-            if re.search(pattern, content, flags=re.MULTILINE):
-                new_content = re.sub(pattern, rf'\1"{value}"', content, flags=re.MULTILINE)
-            else:
-                section_pattern = r'\[store=hydrusnetwork\]'
-                if re.search(section_pattern, content):
-                    new_content = re.sub(section_pattern, f'[store=hydrusnetwork]\n{key}="{value}"', content, count=1)
-                else:
-                    new_content = content + f'\n\n[store=hydrusnetwork]\nname="hydrus"\n{key}="{value}"'
-            config_path.write_text(new_content, encoding="utf-8")
-            return True
-        except Exception as e:
-            print(f"Error updating legacy config: {e}")
-            return False
-
     def _prompt_frontend_choice() -> str:
         if args.frontend in {"cli", "api", "gui", "both"}:
             return args.frontend
@@ -1043,12 +970,6 @@ def main() -> int:
                             document = parsed
                     except Exception:
                         document = {}
-                for legacy_key in list(document.keys()):
-                    if str(legacy_key or "").strip().lower() in {"enabled", "frontend", "instance"}:
-                        try:
-                            del document[legacy_key]
-                        except Exception:
-                            pass
                 document.setdefault("host", "0.0.0.0")
                 document.setdefault("port", 8765)
                 document.setdefault("token", "")
@@ -2123,12 +2044,6 @@ exit $exitCode
             env.pop("PYTHONPATH", None)
             subprocess.check_call(cmd, env=env, stdin=sys.stdin)
             _ensure_run_client_in_target(Path(install_root) / install_dest)
-            if is_in_repo and repo_root:
-                _update_config_value(
-                    repo_root,
-                    "gitclone",
-                    str(Path(install_root) / install_dest),
-                )
             return True
         except subprocess.CalledProcessError:
             print("\nHydrusNetwork setup exited with an error.")
