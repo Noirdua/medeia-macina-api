@@ -1098,7 +1098,7 @@ def main() -> int:
             bases.extend([repo_root, repo_root.parent])
         bases.extend([Path.cwd(), Path.cwd().parent])
         for base in bases:
-            for name in ("Medeia-Macina-Gui", "Medeia-Gui", "medeia-gui", "medeia_gui"):
+            for name in ("Medeia-Macina-Gui", "Medeia-Macina-GUI", "medeia-macina-gui", "medeia_macina_gui", "Medeia-Gui", "medeia-gui", "medeia_gui"):
                 candidate = base / name
                 if _is_medeia_gui_dir(candidate):
                     return "local", str(candidate.resolve())
@@ -1134,9 +1134,10 @@ def main() -> int:
             bases.extend([repo_root, repo_root.parent])
         bases.extend([Path.cwd(), Path.cwd().parent])
         for base in bases:
-            candidate = base / "Medeia-Macina-API"
-            if (candidate / "pyproject.toml").exists() and (candidate / "medeia_api").is_dir():
-                return "local", str(candidate.resolve())
+            for name in ("Medeia-Macina-API", "Medeia-Macina-Api", "medeia-macina-api", "medeia_macina_api"):
+                candidate = base / name
+                if (candidate / "pyproject.toml").exists() and (candidate / "medeia_api").is_dir():
+                    return "local", str(candidate.resolve())
         try:
             if sys.stdin.isatty():
                 print("\n[Medeia API]")

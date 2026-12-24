@@ -100,6 +100,7 @@ _LATEST_JOB_ID = ""
 _JOB_NUMBER_COUNTER = 0
 _JOBS_LOCK = threading.Lock()
 _JOB_RUN_LOCK = threading.RLock()
+_MAX_JSON_BODY_BYTES = 16 * 1024 * 1024
 _PIPELINE_EXECUTOR: Any = None
 _PIPELINE_LOCK = threading.Lock()
 _SHARED_PIPELINE_STATE: Any = None
@@ -1924,7 +1925,7 @@ def _selected_row_contexts(indices: List[Any]) -> List[Dict[str, Any]]:
 
     contexts: List[Dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
-    with _pipeline_context():
+    with _JOB_RUN_LOCK, _pipeline_context():
         table = get_last_result_table()
         rows = list(getattr(table, "rows", []) or []) if table is not None else []
         items = list(get_last_result_items() or [])
@@ -3680,10 +3681,23 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            self._send(400, {"ok": False, "error": "Invalid Content-Length header."})
+            return
+        if length < 0:
+            self._send(400, {"ok": False, "error": "Invalid Content-Length header."})
+            return
+        if length > _MAX_JSON_BODY_BYTES:
+            self._send(413, {"ok": False, "error": f"Request body too large (limit {_MAX_JSON_BODY_BYTES} bytes)."})
+            return
+        try:
             raw = self.rfile.read(length) if length else b"{}"
             body = json.loads(raw.decode("utf-8") or "{}")
         except Exception as exc:
             self._send(400, {"ok": False, "error": str(exc)})
+            return
+        if not isinstance(body, dict):
+            self._send(400, {"ok": False, "error": "Request body must be a JSON object."})
             return
         try:
             if path == "/history":
@@ -3755,7 +3769,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/jobs/load":
                 job_id = str(body.get("job_id") or "").strip()
-                job = _JOBS.get(job_id) if job_id else None
+                with _JOBS_LOCK:
+                    job = _JOBS.get(job_id) if job_id else None
                 if not job:
                     self._send(404, {"ok": False, "error": "Job not found"})
                     return
@@ -3781,9 +3796,10 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     rows.append(row)
                     table.add_result(row)
-                with _pipeline_context():
+                with _JOB_RUN_LOCK, _pipeline_context():
                     set_last_result_table(table, rows)
-                    self._send(200, {"ok": True, **_table_payload()})
+                    payload = _table_payload()
+                self._send(200, {"ok": True, **payload})
                 return
             if path == "/jobs/clear":
                 self._send(200, _clear_jobs_history())
@@ -3801,7 +3817,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not url.lower().startswith(("http://", "https://")):
                     self._send(400, {"ok": False, "error": "URL must be http(s)."})
                     return
-                with _pipeline_context():
+                with _JOB_RUN_LOCK, _pipeline_context():
                     result = probe(url)
                     if result.get("result_table_ready"):
                         result["result_table"] = _table_payload()
