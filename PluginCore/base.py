@@ -188,6 +188,7 @@ class Plugin(ABC):
     """
 
     URL: Sequence[str] = ()
+    PLUGIN_API_VERSION: int = 1
     PLUGIN_NAME: str = ""
     PLUGIN_VERSION: str = ""
     PLUGIN_DESCRIPTION: str = ""
@@ -326,6 +327,98 @@ class Plugin(ABC):
     # Declarative plugin tools shown in the GUI Tools section.
     # Each entry: {"id", "label", "description", "submit_label", "fields": [{"key", "label", "type", "required", "placeholder"}]}
     PLUGIN_TOOLS: Sequence[Dict[str, Any]] = ()
+
+    # Optional plugin-owned HTTP routes exposed at /plugin/<plugin_name>/<subpath>.
+    # Keys may be "GET /status", "POST /action", or "/status" (any method).
+    # Values may be a method name on the plugin instance or a callable.
+    HTTP_ROUTES: Dict[str, Any] = {}
+
+    def handle_http_route(
+        self,
+        method: str,
+        subpath: str,
+        query: Optional[Dict[str, List[str]]] = None,
+        body: Optional[Dict[str, Any]] = None,
+        headers: Optional[Dict[str, str]] = None,
+    ) -> Optional[Tuple[int, Dict[str, Any]]]:
+        """Dispatch a plugin HTTP route under /plugin/<plugin_name>/<subpath>.
+
+        Returns (status_code, payload_dict) or None if no route matches.
+        Subclasses may declare HTTP_ROUTES or override this method directly.
+        """
+        routes = getattr(self, "HTTP_ROUTES", None)
+        if not isinstance(routes, dict) or not routes:
+            routes = getattr(type(self), "HTTP_ROUTES", None)
+        if not isinstance(routes, dict) or not routes:
+            return None
+
+        norm_method = str(method or "GET").strip().upper()
+        stripped = str(subpath or "").strip().lstrip("/")
+        norm_path = "/" + stripped if stripped else "/"
+
+        target = None
+        candidates = [
+            f"{norm_method} {norm_path}",
+            f"{norm_method} {stripped}",
+            norm_path,
+            stripped,
+        ]
+        for key in candidates:
+            if key in routes:
+                target = routes[key]
+                break
+        if target is None:
+            return None
+
+        if isinstance(target, str):
+            handler = getattr(self, target, None)
+            if not callable(handler):
+                raise RuntimeError(f"HTTP_ROUTES handler {target!r} is not callable on {type(self).__name__}")
+        elif callable(target):
+            handler = target
+        else:
+            raise RuntimeError(f"Invalid HTTP_ROUTES handler for {norm_method} {norm_path}")
+
+        request: Dict[str, Any] = {
+            "method": norm_method,
+            "subpath": norm_path,
+            "query": dict(query or {}),
+            "body": dict(body or {}) if isinstance(body, dict) else {},
+            "headers": dict(headers or {}),
+        }
+
+        import inspect
+        try:
+            sig = inspect.signature(handler)
+            params = [
+                p for p in sig.parameters.values()
+                if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+            ]
+            has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
+        except (TypeError, ValueError):
+            params = []
+            has_varargs = True
+
+        if not inspect.ismethod(handler) and isinstance(target, type(lambda: None)):
+            if len(params) >= 2:
+                result = handler(self, request)
+            elif len(params) == 1 or has_varargs:
+                result = handler(request)
+            else:
+                result = handler()
+        else:
+            if len(params) == 0 and not has_varargs:
+                result = handler()
+            else:
+                result = handler(request)
+
+        if result is None:
+            return None
+        if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], dict):
+            return int(result[0]), result[1]
+        if isinstance(result, dict):
+            return 200, result
+        raise ValueError("Plugin HTTP route handler must return a dict or (status, dict) tuple.")
 
     def run_tool(self, tool_id: str, inputs: Dict[str, Any]) -> Dict[str, Any]:
         """Run a declarative plugin tool and return a result payload."""

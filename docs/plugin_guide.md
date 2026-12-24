@@ -248,6 +248,55 @@ Extra `file -<action>` flags use `FILE_ACTIONS` on the Plugin class (see playwri
 
 ---
 
+## Versioned Plugin SDK (`PluginCore.api`)
+Plugins should import core symbols from `PluginCore.api` rather than reaching into internal `SYS.*` or `medeia_api.*` modules directly:
+
+```python
+from PluginCore.api import (
+    PLUGIN_API_VERSION,
+    Plugin,
+    SearchResult,
+    config,
+    default_store_plugin,
+    get_backend,
+    get_plugin,
+    http,
+    logger,
+    pipeline_context,
+    utils,
+)
+```
+
+- Set `PLUGIN_API_VERSION = 1` on your `Plugin` subclass (the base class defaults to `1` for backwards compatibility). Both `PluginCore.registry` and `PluginCore.validate` reject unsupported versions.
+- Use relative imports (`from .helper import ...`) for intra-plugin modules so the plugin works both installed under `plugins/` and directly inside the plugin catalog repository.
+- Declare any cross-plugin dependencies in `PLUGIN_DEPENDS = ("other_plugin",)`.
+- Import optional third-party dependencies (listed in `PLUGIN_REQUIRES` / `requirements.txt`) lazily when used so plugin discovery never fails if an optional package is absent.
+
+## Plugin HTTP routes (`/plugin/<name>/...`)
+Plugins can expose custom authenticated JSON HTTP routes without modifying `medeia_api/server.py` by declaring `HTTP_ROUTES` or overriding `handle_http_route()`:
+
+```python
+class MyPlugin(Plugin):
+    PLUGIN_NAME = "myplugin"
+    PLUGIN_API_VERSION = 1
+    HTTP_ROUTES = {
+        "GET /status": "http_status",
+        "POST /echo": "http_echo",
+    }
+
+    def http_status(self, request):
+        return {"ok": True, "query": request["query"]}
+
+    def http_echo(self, request):
+        return 201, {"ok": True, "body": request["body"]}
+```
+
+All `/plugin/<name>/<subpath>` endpoints automatically inherit the API server's Host validation, CORS allowlist, bearer-token authentication, Content-Length limit, and JSON object body validation.
+
+## Configurable default store
+Set `general.default_store` (or top-level `default_store`, or `MEDEIA_DEFAULT_STORE` env var) to change the default storage plugin from `hydrusnetwork`. Plugins and core helpers can resolve it via `PluginCore.api.default_store_plugin()`.
+
+---
 ## Further reading
 - See the DLC catalog for patterns. `plugins/` in this repo is the install cache, not the source.
 - Check `API/` helpers for HTTP and debrid clients used by plugins.
