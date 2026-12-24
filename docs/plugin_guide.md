@@ -1,261 +1,70 @@
-# Plugin Development Guide
+# Medeia Macina Plugin Guide & Tutorial
 
-## Purpose
-This guide describes how to write, test, and register a plugin so the
-application can discover and use it as a pluggable component.
+This guide shows how to write a Medeia Macina plugin from scratch. It is written
+for the split **API + GUI + CLI** architecture and the versioned plugin SDK
+(`PluginCore.api`, `PLUGIN_API_VERSION = 1`).
 
-The public model is plugin-first. The internal base class is `Plugin`
-(`Provider` remains an alias).
-
-Keep plugin code small, focused, and well-tested. Bundled plugins and drop-in
-plugins share the same `plugins/` layout.
-
----
-
-## Anatomy of a plugin
-A plugin is a Python class that extends `PluginCore.base.Plugin` and implements
-a few key methods and attributes.
-
-Minimum expectations:
-- `class MyPlugin(Plugin):` subclasses the base plugin class.
-- `PLUGIN_NAME` equals the plugin folder name. `PLUGIN_VERSION`, `PLUGIN_AUTHOR`, and `PLUGIN_DESCRIPTION` identify the plugin in `.plugin` / `.plugin -available`.
-- `SUPPORTED_CMDLETS` lists only cmdlets the class actually implements.
-- `PLUGIN_REQUIRES` and/or `requirements.txt`: pip packages installed by `.plugin -add` / `-update`.
-- `PLUGIN_DEPENDS`: other plugin names required (e.g. `("playwright",)`). `.plugin -install` asks to install them first.
-- `URL` for scheme prefixes (`tidal:`, `ftp://`) and `URL_DOMAINS` for hosts. Do not copy another plugin's domains onto an alias subclass.
-- `validate(self) -> bool` returns `True` when the plugin is configured and usable.
-- Implement the methods you declare. `search()` is not required. A search plugin returns `list[SearchResult]`.
-
-Optional but common:
-- `download(self, result: SearchResult, output_dir: Path) -> Optional[Path]`
-- `QUERY_ARG_CHOICES`: `-query` fields for completer (`{"artist": (), "album": ("lp", "ep")}`). Empty tuples still offer `artist:`.
-- `selector(self, selected_items, *, ctx, stage_is_last=True, **kwargs) -> bool`
-- `download_url(self, url, output_dir, progress_cb=None)`
-- `CONFIG_HELP`: string or lines shown in `.config` for this plugin (how to get an API key, etc.)
-- Schema field `"help"`: extra line for that setting in `.config`
+- [How plugins work](#how-plugins-work)
+- [5-minute quickstart: `greeter`](#5-minute-quickstart-greeter)
+- [Step-by-step tutorial](#step-by-step-tutorial)
+- [Validation, testing & local install](#validation-testing--local-install)
+- [Checklist](#checklist)
+- [Reference](#reference)
 
 ---
 
-## SearchResult
-Use `PluginCore.base.SearchResult` to describe results returned by `search()`.
+## How plugins work
 
-Important fields:
-- `table` (str): plugin table name
-- `title` (str): short human title
-- `path` (str): canonical URL or link the plugin or downloader may use
-- `media_kind` (str): `file`, `folder`, `book`, and similar values
-- `columns` (list[tuple[str, str]]): extra key/value pairs to display
-- `full_metadata` (dict): plugin-specific metadata for downstream stages
-- `annotations` or `tag`: simple metadata for filtering
+Medeia Macina is split into three parts:
 
-Return a list of `SearchResult(...)` objects or simple dicts convertible with `.to_dict()`.
+| Part | Repository | Role |
+| --- | --- | --- |
+| **API** | `medeia-macina-api` | Loads plugins, runs commands and pipelines, serves HTTP |
+| **CLI** | `Medeia-Macina` (CLI) | Interactive shell / REPL that talks to the API over HTTP |
+| **GUI** | `medeia-macina-gui` | Desktop UI that talks to the same API |
 
----
-
-## Implementing `search()`
-- Parse and sanitize `query` and `filters`.
-- Return no more than `limit` results.
-- Use `columns` to provide table columns such as `TITLE`, `Seeds`, or `Size`.
-- Keep `search()` fast and predictable by using reasonable timeouts.
-
-Example:
-
-```python
-from PluginCore.base import Plugin, SearchResult
-
-
-class HelloPlugin(Plugin):
-    def search(self, query, limit=50, filters=None, **kwargs):
-        q = (query or "").strip()
-        if not q:
-            return []
-        results = [
-            SearchResult(
-                table="hello",
-                title=f"Hit for {q}",
-                path=f"https://example/{q}",
-                columns=[("Info", "example")],
-                full_metadata={"source": "hello"},
-            )
-        ]
-        return results[:max(0, int(limit))]
-```
-
----
-
-## Implementing `download()` and `download_url()`
-- Prefer plugin `download(self, result, output_dir)` for piped plugin items.
-- For plugin-provided URLs, implement `download_url` so `download-file` can route downloads through the plugin.
-- Use `API.HTTP.download_direct_file` for HTTP downloads. `download`, `download_url`, and `handle_url` should agree on `Path | None`.
-
-Example download method:
-
-```python
-def download(self, result: SearchResult, output_dir: Path) -> Optional[Path]:
-    url = getattr(result, "path", None)
-    if not url or not url.startswith("http"):
-        return None
-    from API.HTTP import download_direct_file
-    return download_direct_file(url, output_dir)
-```
-
----
-
-## URL routing
-Plugins can declare:
-- `URL = ("magnet:",)` or similar prefix lists
-- `URL_DOMAINS = ("example.com",)` to match hosts
-- `@classmethod def url_patterns(cls):` to combine static and dynamic patterns
-
-The registry scores these declarations. A scheme prefix beats a host, a longer host beats a shorter one, and an alias subclass does not steal its parent's host when both match equally. `TABLE_AUTO_STAGES` may only name tables and cmdlets this plugin implements.
-
----
-
-## Selector behavior and `@N`
-- Implement `selector(self, selected_items, *, ctx, stage_is_last=True)` to present a sub-table or enqueue downloads.
-- Use `ctx.set_last_result_table()` and `ctx.set_current_stage_table()` to display follow-up tables.
-- Return `True` when the selector handled the selection and the pipeline should stop expanding that row.
-
----
-
-## Testing plugins
-- Keep tests small and local.
-- Create `tests/test_plugin_<name>.py` or follow the existing repo naming when extending older tests.
-- Test `search()` with mock HTTP responses.
-- Test `download()` using a temp directory and a small file server or by mocking `_download_direct_file`.
-- Test `selector()` by constructing a fake result and `ctx` object.
-
-Example PowerShell commands from the repo root:
-
-```powershell
-pytest tests/test_plugin_hello.py -q
-pytest -q
-```
-
----
-
-## Registration and packaging
-- Plugin source lives in the DLC catalog (`Medeia-Macina-Plugin`, or `plugin_source`). Install with `.plugin -add`. This repo's `plugins/` is the install cache.
-- Drop-in plugins can also live in `plugins/` or any directory listed in `MM_PLUGIN_PATH` or `MEDEIA_PLUGIN_PATH`.
-- Package directories are preferred so plugin-specific files travel with the plugin.
-- Plugin authors should import from `PluginCore.*`.
-
-If a plugin supports multiple configured endpoints or accounts, the user-facing
-concept is a plugin instance. Config lives under `plugin.<plugin>.<instance>`.
-
----
-
-## Shared helpers
-Do not copy filename, path, config, or size helpers into a plugin. Import them:
-
-- `SYS.utils.sanitize_filename` — filesystem-safe names (Windows reserved names, illegal chars, length)
-- `SYS.utils.unique_path` — append ` (n)` when a file already exists
-- `SYS.utils.coerce_bool` / `coerce_int`
-- `SYS.utils.format_bytes` (`format_byte_size` is an alias)
-- `SYS.utils.sha256_file`, `ensure_directory`, `safe_output_dir`, `default_staging_dir`
-- `API.HTTP.HTTPClient` and `download_direct_file` for HTTP
-
-## Best practices
-- Use `debug()` and `log()` appropriately; avoid noisy stderr output in normal runs.
-- Prefer returning `SearchResult` objects to provide consistent UX.
-- Keep `search()` tolerant of timeouts and malformed responses.
-- Use `full_metadata` to pass non-display data to `download()` and `selector()`.
-- Respect the `limit` parameter in `search()`.
-- Call the shared helpers above instead of local `_safe_filename` / `_unique_path` copies.
-
----
-
-## Validate a plugin
-From the repo root:
-
-```powershell
-python -m PluginCore.validate
-python -m PluginCore.validate hello
-python -m PluginCore.validate path\to\myplugin
-```
-
-In the REPL: `.plugin` or `.plugin hello`.
-
-Install from the plugin source repository (not a git submodule). Default source is
-`plugin_source` in `.config` (overridable with `MM_PLUGIN_SOURCE`):
+A plugin is **one folder** containing an `__init__.py` with a `Plugin`
+subclass:
 
 ```
-.plugin -source
-.plugin -source /path/to/Medeia-Macina-Plugin
-.plugin -available
-.plugin -add hydrusnetwork
-.plugin -update
+medeia-macina-api/
+  plugins/
+    greeter/
+      __init__.py      # required: the Plugin subclass
+      commands.py      # optional: extra CLI commands
+      helper.py        # optional: your own modules
 ```
 
-`plugin_source` may be a git URL or a local folder. A local DLC checkout (for
-example a sibling `Medeia-Macina-Plugin` folder) is preferred while developing: edit
-plugins there, then `.plugin -update` copies them into this app’s `plugins/`.
-Do not treat the app `plugins/` tree as the source of truth.
+You can also keep plugins outside the repo and point the API at their parent
+directory with `MEDEIA_PLUGIN_PATH` (a path list; `MM_PLUGIN_PATH` is also
+accepted).
 
-Remote sources are cloned into `.plugin-source/`. Put each DLC plugin in its own
-folder with `__init__.py` (optionally under a top-level `plugins/` directory).
+Write the plugin once and it works everywhere:
 
-To uninstall (config leftovers after deleting a plugin folder):
+- The **API** discovers every plugin folder at startup and advertises it in
+  `GET /catalog` (name, version, capabilities, tools, custom HTTP routes).
+- The **CLI** uses the catalog, so `file -search -plugin <name>`, `.plugin`,
+  `.config`, and your custom commands work without CLI changes.
+- The **GUI** reads the same catalog, so search sources, settings forms
+  (`config_schema()`), tools (`PLUGIN_TOOLS`), and routes show up
+  automatically.
 
-```
-.plugin -remove hydrusnetwork
-.plugin -remove -orphans
-.plugin -remove hello -files
-```
+Two things to know:
 
-`-orphans` drops config for plugins that are no longer installed. `-files` also deletes the plugin folder.
+- **Restart the API server** after adding or changing a plugin; plugins are
+  loaded at startup.
+- **API auth:** when the server has a token configured, every request (including
+  plugin routes) must send it in the `X-Medeia-Token` header.
 
-The checker confirms folder layout (`plugins/<name>/__init__.py`), a `Plugin` subclass, `PLUGIN_NAME`, `SUPPORTED_CMDLETS` vs implemented methods, `config_schema()`, and that the class can be constructed. Support packages without a `Plugin` class (Playwright, MPV helpers) are reported as `support`, not failures.
-
-## Plugin commands and help
-Extra commands (not `file -search` / `file -download`) live in `commands.py` next
-to `__init__.py`. `register_plugin_commands` loads `plugins.<name>.commands`.
-
-Each command must be a `Cmdlet` with `summary`, `usage`, `examples`, and `detail`
-so `.help unlock-link` works. Bare `@register(["unlock-link"])` functions have no
-help.
-
-```python
-from SYS.cmdlet_spec import Cmdlet, CmdletArg
-
-CMDLET = Cmdlet(
-    name="unlock-link",
-    summary="Unlock a hoster link through AllDebrid",
-    usage="unlock-link <url>",
-    examples=["unlock-link https://hoster.example/file", "@1 | unlock-link"],
-    detail=["Requires AllDebrid API Key in .config."],
-    arg=[CmdletArg("url", type="string", description="Restricted URL")],
-)
-CMDLET.exec = _run
-COMMANDS = [CMDLET]
-```
-
-`python -m PluginCore.validate` warns when `summary`, `usage`, or `examples` are missing.
-
-Extra `file -<action>` flags use `FILE_ACTIONS` on the Plugin class (see playwright). Extra `metadata -<action>` flags use `METADATA_ACTIONS` (see metadata+).
-
-## Example plugin checklist
-- [ ] Put the plugin in the DLC catalog as `<name>/__init__.py`. `PLUGIN_NAME` equals that folder name.
-- [ ] Set `PLUGIN_VERSION`, `PLUGIN_AUTHOR`, `PLUGIN_DESCRIPTION`.
-- [ ] Set `SUPPORTED_CMDLETS` to the cmdlets you actually implement.
-- [ ] Implement those methods. Do not advertise `download-file` in `TABLE_AUTO_STAGES` without `download` or `download_url`.
-- [ ] Read config with `plugin_config_root()` / `resolve_plugin_instance()`, not a private key walker.
-- [ ] Implement `validate()` for required config.
-- [ ] Set `CONFIG_HELP` (and schema `"help"`) so `.config` explains how to get keys.
-- [ ] Extra commands go in `commands.py` with summary, usage, examples, detail.
-- [ ] Provide `URL` and/or `URL_DOMAINS` if you handle URLs. Alias subclasses should not copy the parent host list.
-- [ ] Run `python -m PluginCore.validate <dlc-root>` until it PASSes.
-
----
-
-## Versioned Plugin SDK (`PluginCore.api`)
-Plugins should import core symbols from `PluginCore.api` rather than reaching into internal `SYS.*` or `medeia_api.*` modules directly:
+Import plugin-facing symbols from the stable SDK boundary, `PluginCore.api`,
+not from internal `SYS.*` modules:
 
 ```python
 from PluginCore.api import (
     PLUGIN_API_VERSION,
     Plugin,
     SearchResult,
+    StorageBackend,
     config,
     default_store_plugin,
     get_backend,
@@ -267,36 +76,460 @@ from PluginCore.api import (
 )
 ```
 
-- Set `PLUGIN_API_VERSION = 1` on your `Plugin` subclass (the base class defaults to `1` for backwards compatibility). Both `PluginCore.registry` and `PluginCore.validate` reject unsupported versions.
-- Use relative imports (`from .helper import ...`) for intra-plugin modules so the plugin works both installed under `plugins/` and directly inside the plugin catalog repository.
-- Declare any cross-plugin dependencies in `PLUGIN_DEPENDS = ("other_plugin",)`.
-- Import optional third-party dependencies (listed in `PLUGIN_REQUIRES` / `requirements.txt`) lazily when used so plugin discovery never fails if an optional package is absent.
-
-## Plugin HTTP routes (`/plugin/<name>/...`)
-Plugins can expose custom authenticated JSON HTTP routes without modifying `medeia_api/server.py` by declaring `HTTP_ROUTES` or overriding `handle_http_route()`:
-
-```python
-class MyPlugin(Plugin):
-    PLUGIN_NAME = "myplugin"
-    PLUGIN_API_VERSION = 1
-    HTTP_ROUTES = {
-        "GET /status": "http_status",
-        "POST /echo": "http_echo",
-    }
-
-    def http_status(self, request):
-        return {"ok": True, "query": request["query"]}
-
-    def http_echo(self, request):
-        return 201, {"ok": True, "body": request["body"]}
-```
-
-All `/plugin/<name>/<subpath>` endpoints automatically inherit the API server's Host validation, CORS allowlist, bearer-token authentication, Content-Length limit, and JSON object body validation.
-
-## Configurable default store
-Set `general.default_store` (or top-level `default_store`, or `MEDEIA_DEFAULT_STORE` env var) to change the default storage plugin from `hydrusnetwork`. Plugins and core helpers can resolve it via `PluginCore.api.default_store_plugin()`.
+Set `PLUGIN_API_VERSION = 1` on your class (the base class already defaults to
+`1`). Unsupported versions are rejected by the loader and by
+`python -m PluginCore.validate`.
 
 ---
-## Further reading
-- See the DLC catalog for patterns. `plugins/` in this repo is the install cache, not the source.
-- Check `API/` helpers for HTTP and debrid clients used by plugins.
+
+## 5-minute quickstart: `greeter`
+
+A minimal plugin is about 18 lines. Create
+`medeia-macina-api/plugins/greeter/__init__.py`:
+
+```python
+from PluginCore.api import PLUGIN_API_VERSION, Plugin, SearchResult
+
+
+class Greeter(Plugin):
+    PLUGIN_NAME = "greeter"
+    PLUGIN_VERSION = "0.1.0"
+    PLUGIN_AUTHOR = "You"
+    PLUGIN_DESCRIPTION = "Greets people and shows them in the result table."
+    PLUGIN_API_VERSION = PLUGIN_API_VERSION
+    SUPPORTED_CMDLETS = frozenset({"search-file"})
+
+    def search(self, query, limit=50, filters=None, **kwargs):
+        name = (query or "").strip() or "world"
+        results = [
+            SearchResult(table="greeter", title=f"Hello, {name}!", path=f"greeter:{name}/{i}")
+            for i in range(1, 4)
+        ]
+        return results[: max(0, int(limit))]
+```
+
+`PLUGIN_NAME` must equal the folder name. `SUPPORTED_CMDLETS` lists what the
+plugin implements; `"search-file"` requires a `search()` method.
+
+**1. Validate it** (from the `medeia-macina-api` root):
+
+```bash
+python -m PluginCore.validate plugins/greeter
+```
+
+**2. Restart the API** so it loads the new plugin:
+
+```bash
+python run_api.py
+```
+
+**3. Use it.**
+
+From the CLI:
+
+```
+file -search -plugin greeter Audrion
+```
+
+Or over HTTP (`POST /search` runs a search command; add
+`-H "X-Medeia-Token: $TOKEN"` if the server requires a token):
+
+```bash
+curl -s http://127.0.0.1:8765/search \
+  -H "Content-Type: application/json" \
+  -d '{"command": "file -search -plugin greeter Audrion"}'
+```
+
+Check that the API sees it:
+
+```bash
+curl -s http://127.0.0.1:8765/catalog
+```
+
+That's it: one folder, one class, and the CLI and GUI both pick it up.
+
+---
+
+## Step-by-step tutorial
+
+Each step adds one capability. The running examples are `greeter` and a
+small download plugin, `quotebox`.
+
+### 1. Configuration & credentials
+
+Declare settings with the **`config_schema(cls)` classmethod**. There is no
+`CONFIG_SCHEMA` attribute; a class attribute by that name is ignored.
+
+```python
+class Greeter(Plugin):
+    ...
+    @classmethod
+    def config_schema(cls):
+        return [
+            {"key": "greeting", "label": "Greeting", "type": "text", "default": "Hello"},
+            {"key": "api_key", "label": "API Key", "type": "secret",
+             "secret": True, "required": False},
+        ]
+
+    def greeting(self):
+        return str(self.plugin_setting("greeting", default="Hello"))
+```
+
+Each field is a dict with `key`, `label`, and `type` (`text`, `boolean`,
+`integer`, `float`, `path`, `secret`, `multiline`), plus optional
+`default`, `required`, `secret`, `choices`, `placeholder`, `group`,
+and `help`. The CLI (`.config`) and GUI build the settings form from this
+schema automatically.
+
+Read saved values with `self.plugin_setting("key", default=...)`, which looks
+in `plugin.<name>` first and then the top-level config.
+
+Other configuration attributes:
+
+- `MULTI_INSTANCE = True` for plugins that support several named accounts or
+  endpoints (for example home/work). Config then lives at
+  `plugin.<name>.<instance>`.
+- `PLUGIN_AUTH_KIND = "telegram"` (or another kind) when the plugin needs a
+  plugin-specific login/verification flow in the settings UI. Leave it empty
+  for ordinary key/token settings.
+- `CONFIG_HELP`: text shown in `.config` explaining how to get a key.
+- `validate(self) -> bool`: return `True` when the plugin is configured and
+  usable. **Return a `bool`**; `python -m PluginCore.validate` warns if it
+  returns anything else (for example an `(ok, message)` tuple).
+
+```python
+def validate(self) -> bool:
+    return bool(self.plugin_setting("api_key", default=""))
+```
+
+The default `validate()` simply checks that required schema fields and
+`PLUGIN_DEPENDS` are present.
+
+### 2. Search & browsing
+
+```python
+class QuoteBox(Plugin):
+    PLUGIN_NAME = "quotebox"
+    SUPPORTED_CMDLETS = frozenset({"search-file", "download-file"})
+
+    def search(self, query, limit=50, filters=None, **kwargs):
+        base = str(self.plugin_setting("base_url", default="https://quotes.example.com")).rstrip("/")
+        try:
+            response = http.HTTPClient(timeout=10).get(f"{base}/search", params={"q": query})
+            response.raise_for_status()
+            data = response.json()
+        except Exception as exc:
+            logger.debug(f"quotebox search failed: {exc}")
+            return []
+        out = []
+        for item in (data or {}).get("results", [])[: max(0, int(limit))]:
+            out.append(SearchResult(table="quotebox", title=item["text"], path=item["url"],
+                                    columns=[("Author", item.get("author", ""))]))
+        return out
+```
+
+- `SUPPORTED_CMDLETS` must list `"search-file"` for `search()` to be used.
+- `SearchResult` fields: `table` (your table name), `title`, `path`
+  (URL or identifier used later by `download()`), `media_kind`, `columns`
+  (extra `(name, value)` pairs shown in the table), `full_metadata`
+  (plugin data passed to later stages), `annotations`/`tag`.
+- Respect `limit` and keep `search()` tolerant of timeouts and bad responses;
+  return `[]` on failure.
+- `QUERY_ARG_CHOICES` declares `-query` fields offered by completion, e.g.
+  `{"artist": (), "album": ("lp", "ep")}`. An empty tuple still offers
+  `artist:`.
+
+### 3. Downloading files
+
+Implement `download(self, result, output_dir) -> Optional[Path]` and list
+`"download-file"` in `SUPPORTED_CMDLETS`. Use
+`http.download_direct_file(...)` for plain HTTP downloads.
+
+```python
+from pathlib import Path
+from typing import Optional
+
+from PluginCore.api import SearchResult, http
+
+def download(self, result: SearchResult, output_dir: Path) -> Optional[Path]:
+    url = str(getattr(result, "path", "") or "")
+    if not url.startswith(("http://", "https://")):
+        return None
+    downloaded = http.download_direct_file(url, Path(output_dir))
+    return Path(downloaded.path) if downloaded is not None else None
+```
+
+> **Return a path, not the download result.** `download_direct_file()` returns
+> a `DownloadMediaResult` object (or `None` on failure). `download()` must
+> return the file path: `downloaded.path`. Older versions of this guide
+> returned the `DownloadMediaResult` directly, which is wrong.
+
+Then `file -search -plugin quotebox love | @1 | file -download` calls your
+`download()`.
+
+### 4. URL matching & auto-stages
+
+```python
+class QuoteBox(Plugin):
+    ...
+    URL_DOMAINS = ("quotes.example.com",)
+    TABLE_AUTO_STAGES = {"quotebox": ["download-file"]}
+```
+
+- `URL_DOMAINS` lets pasted links from those hosts be routed to your plugin.
+  Use `URL = ("magnet:",)` for scheme prefixes.
+- `TABLE_AUTO_STAGES` tells the CLI what to do when a user selects `@N` from
+  your table, e.g. append `download-file`. Only name tables and cmdlets your
+  plugin implements.
+
+### 5. Pipeline context
+
+`pipeline_context` from `PluginCore.api` is the stable way to talk to the
+running pipeline:
+
+```python
+from PluginCore.api import pipeline_context
+
+pipeline_context.set_result_message("Unlocked 3 links.")   # message shown to the user
+items = pipeline_context.get_last_result_items()            # rows from the previous stage
+pipeline_context.set_last_result_table(table)               # show a follow-up table
+pipeline_context.store_value("myplugin.token", token)       # share data between stages
+token = pipeline_context.load_value("myplugin.token")
+```
+
+It also exposes progress, emitted items, stage context, and pipeline stop
+helpers. Use it instead of importing `SYS.pipeline_state` directly.
+
+### 6. GUI Tools
+
+Declare tools with `PLUGIN_TOOLS` and implement `run_tool()`:
+
+```python
+PLUGIN_TOOLS = (
+    {
+        "id": "greet",
+        "label": "Greet someone",
+        "description": "Build a greeting.",
+        "submit_label": "Greet",
+        "fields": [{"key": "name", "label": "Name", "type": "text", "required": True}],
+    },
+)
+
+def run_tool(self, tool_id, inputs):
+    if tool_id != "greet":
+        raise ValueError(f"Unknown tool: {tool_id}")
+    name = str((inputs or {}).get("name") or "world").strip()
+    return {"ok": True, "message": f"{self.greeting()}, {name}!"}
+```
+
+Tools are listed in `GET /tools` and shown in the GUI automatically. Run one
+with `POST /tools/run`:
+
+```bash
+curl -s http://127.0.0.1:8765/tools/run -H "Content-Type: application/json" \
+  -d '{"plugin": "greeter", "tool": "greet", "inputs": {"name": "Audrion"}}'
+```
+
+### 7. Custom HTTP routes
+
+Plugins can add JSON endpoints without touching `medeia_api/server.py`:
+
+```python
+HTTP_ROUTES = {"GET /hello": "http_hello", "POST /echo": "http_echo"}
+
+def http_hello(self, request):
+    who = (request["query"].get("name") or ["world"])[0]
+    return {"ok": True, "message": f"{self.greeting()}, {who}!"}
+
+def http_echo(self, request):
+    return 201, {"ok": True, "body": request["body"]}
+```
+
+- Each key is `"<METHOD> /<subpath>"` and maps to a handler method name.
+- Routes are served at `/plugin/<name>/<subpath>`, e.g.
+  `GET /plugin/greeter/hello?name=Audrion`.
+- A handler receives `request` (with `query`, `body`, ...) and returns a
+  dict (status 200) or a `(status, dict)` tuple.
+- Routes are advertised in `/catalog`, and they are automatically protected by
+  the API's Host validation, CORS allowlist, token check, and body limits. Send
+  `X-Medeia-Token` like any other API call.
+
+```bash
+curl -s "http://127.0.0.1:8765/plugin/greeter/hello?name=Audrion" -H "X-Medeia-Token: $TOKEN"
+```
+
+### 8. Custom CLI commands
+
+Extra commands (anything other than `file -search` / `file -download`) go in
+`commands.py` next to `__init__.py`. Each command is a `Cmdlet` with
+`summary`, `usage`, `examples`, and `detail` so `.help <command>` works.
+
+```python
+# plugins/greeter/commands.py
+from SYS.cmdlet_spec import Cmdlet, CmdletArg
+from PluginCore.api import pipeline_context
+
+
+def _run(result, args, kwargs):
+    name = " ".join(args).strip() or "world"
+    pipeline_context.set_result_message(f"Hello, {name}!")
+    return 0
+
+
+CMDLET = Cmdlet(
+    name="greet",
+    summary="Print a greeting",
+    usage="greet [name]",
+    examples=["greet", "greet Audrion"],
+    detail=["Provided by the greeter plugin."],
+    arg=[CmdletArg("name", type="string", description="Who to greet")],
+)
+CMDLET.exec = _run
+COMMANDS = [CMDLET]
+```
+
+> **Use `pipeline_context.set_result_message()` for output.** Commands run
+> inside the API server, so `print()` and `logger.log()` only write to the
+> server log; the CLI user never sees them. `set_result_message()` sends the
+> text back to the CLI/GUI.
+
+Then, after restarting the API: `greet Audrion` prints `Hello, Audrion!`.
+
+Note: `commands.py` is loaded as `plugins.<name>.commands`, so it works when
+the plugin is installed under `medeia-macina-api/plugins/`.
+
+### 9. Dependencies
+
+**Your own modules:** use relative imports so the plugin works wherever it is
+installed:
+
+```python
+from .helper import normalize_name
+```
+
+**Third-party packages:** list them in `PLUGIN_REQUIRES` (or
+`requirements.txt`) so `.plugin -add` / `.plugin -update` can install them,
+and import them lazily inside the method that needs them so plugin discovery
+never fails when the package is missing:
+
+```python
+PLUGIN_REQUIRES = ("beautifulsoup4",)
+
+def search(self, query, limit=50, filters=None, **kwargs):
+    from bs4 import BeautifulSoup   # lazy import
+    ...
+```
+
+**Other plugins:** declare them in `PLUGIN_DEPENDS` and get them at runtime
+with `get_plugin()`:
+
+```python
+from PluginCore.api import get_plugin
+
+PLUGIN_DEPENDS = ("playwright",)
+
+def screenshot(self, url):
+    pw = get_plugin("playwright", self.config)
+    ...
+```
+
+`.plugin -install` offers to install missing dependencies first.
+
+### 10. Storage backends
+
+If your plugin stores files (a library, a remote server, a local folder), it
+can provide a storage backend. See `StorageBackend` (exported from
+`PluginCore.api`, defined in `PluginCore/backend_base.py`) and the backend
+registry in `PluginCore/backend_registry.py`. The default store is
+`hydrusnetwork` unless `general.default_store` (or `MEDEIA_DEFAULT_STORE`)
+says otherwise; resolve it with `PluginCore.api.default_store_plugin()`.
+
+---
+
+## Validation, testing & local install
+
+### Validate
+
+From the `medeia-macina-api` root:
+
+```bash
+python -m PluginCore.validate                    # all installed plugins
+python -m PluginCore.validate plugins/greeter    # one plugin
+```
+
+The checker verifies the folder layout (`<name>/__init__.py`), that the class
+subclasses `Plugin`, `PLUGIN_NAME`, the API version, that
+`SUPPORTED_CMDLETS` match implemented methods, `config_schema()`, auto-stages,
+and command help in `commands.py`. It exits non-zero on failure.
+
+Current caveats:
+
+- `python -m PluginCore.validate` and `commands.py` work best when the plugin
+  lives under `medeia-macina-api/plugins/`. Develop there (or copy your plugin
+  there) before validating.
+- To install a plugin from a local folder elsewhere, point the plugin source at
+  its **parent** directory and add it by name:
+
+  ```
+  .plugin -source /path/to/my-plugins      # parent dir that contains greeter/
+  .plugin -add greeter
+  ```
+
+### Test with pytest
+
+A small test can import your plugin class directly:
+
+```python
+# tests/test_plugin_greeter.py
+from plugins.greeter import Greeter
+
+
+def test_greeter_search():
+    results = Greeter({}).search("Audrion", limit=2)
+    assert len(results) == 2
+    assert results[0].title == "Hello, Audrion!"
+
+
+def test_greeter_respects_zero_limit():
+    assert Greeter({}).search("Audrion", limit=0) == []
+```
+
+```bash
+python -m pytest -q tests/test_plugin_greeter.py
+```
+
+For plugins that call HTTP APIs, mock `http.HTTPClient` or run a tiny local
+server. For `download()`, use `tmp_path` and assert the returned path exists.
+
+### Install from the plugin catalog
+
+Published plugins live in the
+[Medeia-Macina-Plugin](https://github.com/Noirdua/Medeia-Macina-Plugin) catalog:
+
+```
+.plugin -available
+.plugin -add <name>
+.plugin -update
+.plugin -remove <name>
+```
+
+---
+
+## Checklist
+
+- [ ] `plugins/<name>/__init__.py` with a `Plugin` subclass; `PLUGIN_NAME` equals the folder name.
+- [ ] `PLUGIN_VERSION`, `PLUGIN_AUTHOR`, `PLUGIN_DESCRIPTION`, `PLUGIN_API_VERSION = 1`.
+- [ ] Imports come from `PluginCore.api`; own modules use relative imports.
+- [ ] `SUPPORTED_CMDLETS` lists only what you implement.
+- [ ] Settings declared with `config_schema()`; `validate()` returns `bool`.
+- [ ] `download()` returns a `Path` (use `result.path` from `download_direct_file`).
+- [ ] Custom commands in `commands.py` report output with `pipeline_context.set_result_message()`.
+- [ ] `python -m PluginCore.validate plugins/<name>` passes, then restart the API.
+
+## Reference
+
+- `PluginCore/api.py`: the versioned SDK boundary.
+- `PluginCore/base.py`: `Plugin` and `SearchResult`.
+- `PluginCore/backend_base.py`: `StorageBackend`.
+- `plugins/README.md`: the `plugins/` install directory.
+- Existing plugins in the [Medeia-Macina-Plugin](https://github.com/Noirdua/Medeia-Macina-Plugin) catalog show real-world patterns (`hello` is a small starter template).
