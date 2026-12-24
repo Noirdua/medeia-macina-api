@@ -293,6 +293,26 @@ def _run_install(names: List[str], config: Dict[str, Any], *, update: bool, forc
 
         log("Specify plugin names or pipe @N rows from .plugin -available", file=sys.stderr)
         return 1
+    local_rows: List[Dict[str, Any]] = []
+    if not update:
+        try:
+            from PluginCore.source import install_local_plugin_folder, local_plugin_folder
+
+            remaining: List[str] = []
+            for candidate in names:
+                folder = local_plugin_folder(candidate)
+                if folder is None:
+                    remaining.append(candidate)
+                    continue
+                local_rows.append(install_local_plugin_folder(folder, force=force))
+            names = remaining
+        except Exception as exc:
+            from SYS.logger import log
+
+            log(f"Plugin install failed: {exc}", file=sys.stderr)
+            return 1
+        if local_rows and not names:
+            return _finish_install(local_rows, update=update)
     try:
         from PluginCore.source import missing_plugin_depends
 
@@ -329,6 +349,10 @@ def _run_install(names: List[str], config: Dict[str, Any], *, update: bool, forc
 
         log(f"Plugin install failed: {exc}", file=sys.stderr)
         return 1
+    return _finish_install(list(local_rows) + list(results), update=update)
+
+
+def _finish_install(results: List[Dict[str, Any]], *, update: bool) -> int:
     table = Table("Installed plugins" if not update else "Updated plugins")
     table._interactive(True)._perseverance(True)
     items: List[Any] = []

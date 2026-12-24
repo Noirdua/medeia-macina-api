@@ -101,8 +101,10 @@ def _discover_plugin_backend_class(backend_type: str) -> Optional[Type[BackendBa
     try:
         plugin_module = importlib.import_module(f"plugins.{normalized}")
     except Exception:
-        _PLUGIN_DISCOVERED_CLASSES_CACHE[normalized] = None
-        return None
+        plugin_module = _external_plugin_module(normalized)
+        if plugin_module is None:
+            _PLUGIN_DISCOVERED_CLASSES_CACHE[normalized] = None
+            return None
 
     discovered: Dict[str, Type[BackendBase]] = {}
 
@@ -126,14 +128,41 @@ def _discover_plugin_backend_class(backend_type: str) -> Optional[Type[BackendBa
     return resolved
 
 
+def _external_plugin_module(normalized: str) -> Optional[Any]:
+    """Return the module of a plugin loaded from MEDEIA_PLUGIN_PATH / MM_PLUGIN_PATH."""
+    try:
+        import sys
+
+        from PluginCore.registry import REGISTRY
+
+        info = REGISTRY.get(normalized)
+        if info is None:
+            return None
+        module_name = str(
+            getattr(info, "module", "")
+            or getattr(info.plugin_class, "__module__", "")
+            or ""
+        ).strip()
+        if not module_name:
+            return None
+        module = sys.modules.get(module_name)
+        if module is None:
+            module = importlib.import_module(module_name)
+        return module
+    except Exception:
+        return None
+
+
 def _plugin_module_exists(plugin_name: str) -> bool:
     normalized = _normalize_backend_type(plugin_name)
     if not normalized:
         return False
     try:
-        return importlib.util.find_spec(f"plugins.{normalized}") is not None
+        if importlib.util.find_spec(f"plugins.{normalized}") is not None:
+            return True
     except Exception:
-        return False
+        pass
+    return _external_plugin_module(normalized) is not None
 
 
 def _resolve_backend_class(backend_type: str) -> Optional[Type[BackendBase]]:
@@ -447,6 +476,11 @@ def remember_uploaded_url(config: Optional[Dict[str, Any]], pipe_obj: Any, url: 
         return get_or_create_registry(config, suppress_debug=True).try_add_url_for_pipe_object(pipe_obj, str(url))
     except Exception:
         return False
+
+
+def clear_plugin_backend_class_cache() -> None:
+    """Forget discovered plugin backend classes so newly installed plugins are found."""
+    _PLUGIN_DISCOVERED_CLASSES_CACHE.clear()
 
 
 def clear_registry_cache() -> None:

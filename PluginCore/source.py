@@ -637,6 +637,115 @@ def _local_source_differs_hint(plugin_name: str, dest_fp: str) -> str:
         return ""
 
 
+def local_plugin_folder(raw: Any) -> Optional[Path]:
+    """Return the resolved folder when ``raw`` is a path to a local plugin folder.
+
+    A local plugin folder is an existing directory that contains ``__init__.py``
+    and is not the install directory (``plugins/``) itself. Plain plugin names
+    return ``None`` so catalog installs keep their existing behavior.
+    """
+    text = str(raw or "").strip().strip('"')
+    if not text:
+        return None
+    looks_like_path = (
+        os.sep in text
+        or (os.altsep is not None and os.altsep in text)
+        or text.startswith(("~", "."))
+    )
+    try:
+        path = Path(text).expanduser()
+        if not path.is_dir():
+            return None
+        if not looks_like_path:
+            # Bare names stay catalog lookups (".plugin -add hello"); use
+            # "./hello" to install a folder from the current directory.
+            return None
+        if not (path / "__init__.py").is_file():
+            return None
+        resolved = path.resolve()
+        if resolved == install_plugins_dir().resolve():
+            return None
+        return resolved
+    except Exception:
+        return None
+
+
+def install_local_plugin_folder(
+    folder: Path,
+    *,
+    force: bool = False,
+    progress: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
+    """Copy a local plugin folder into ``plugins/<folder name>``."""
+    from PluginCore.registry import refresh_local_plugin
+
+    src = Path(folder).resolve()
+    name = src.name
+    dest_root = install_plugins_dir()
+    dest = dest_root / name
+    src_meta = read_plugin_metadata(src)
+    src_ver = str(src_meta.get("version") or "").strip()
+    if dest.exists() and dest.resolve() == src:
+        return {
+            "name": name,
+            "ok": True,
+            "status": "current",
+            "from": src_ver,
+            "to": src_ver,
+            "detail": "already installed at this path",
+            "source": str(src),
+        }
+    try:
+        if dest.exists() and dest_root.resolve() in src.parents:
+            raise ValueError(f"{src} is inside the plugins install directory")
+    except ValueError:
+        raise
+    except Exception:
+        pass
+    dest_meta = read_plugin_metadata(dest) if dest.exists() else {}
+    dest_ver = str(dest_meta.get("version") or "").strip()
+    existed = dest.exists()
+    src_fp = _plugin_fingerprint(src)
+    dest_fp = _plugin_fingerprint(dest) if existed else ""
+    same = existed and not force and src_fp == dest_fp
+    try:
+        deps: Dict[str, Any] = {"ok": True, "detail": ""}
+        if not same:
+            _copy_plugin(src, dest)
+            refresh_local_plugin(dest.name)
+            deps = install_plugin_dependencies(dest, progress=progress)
+        if not existed:
+            status = "installed"
+            detail = f"installed {src_ver or 'ok'}"
+        elif same:
+            status = "current"
+            detail = f"already up to date fp={src_fp}"
+        else:
+            status = "updated"
+            detail = f"files changed fp={dest_fp}->{src_fp}"
+        if deps.get("detail"):
+            detail = f"{detail}; {deps['detail']}"
+        return {
+            "name": name,
+            "ok": bool(deps.get("ok", True)),
+            "status": status if deps.get("ok", True) else "deps-fail",
+            "from": dest_ver,
+            "to": src_ver or dest_ver,
+            "detail": f"{detail} [{src}]",
+            "source": str(src),
+        }
+    except Exception as exc:
+        return {
+            "name": name,
+            "ok": False,
+            "status": "fail",
+            "from": dest_ver,
+            "to": src_ver,
+            "detail": str(exc),
+            "source": str(src),
+        }
+
+
 def install_from_catalog(
     names: Sequence[str],
     config: Optional[Dict[str, Any]] = None,
