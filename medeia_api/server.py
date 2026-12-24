@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import http.client
+import hmac
+import ipaddress
 import json
 import os
 import socket
@@ -136,7 +138,7 @@ def read_settings(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     block = plugin.get("api") if isinstance(plugin, dict) else {}
     if not isinstance(block, dict):
         block = {}
-    host = str(block.get("host") or os.environ.get("MEDEIA_API_HOST") or "0.0.0.0").strip() or "0.0.0.0"
+    host = str(block.get("host") or os.environ.get("MEDEIA_API_HOST") or "127.0.0.1").strip() or "127.0.0.1"
     try:
         port = int(block.get("port") or os.environ.get("MEDEIA_API_PORT") or 8765)
     except (TypeError, ValueError):
@@ -160,12 +162,39 @@ def read_settings(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
                 ))
         except Exception:
             normalized_url = ""
+    raw_origins = block.get("allowed_origins")
+    allowed_origins: List[str] = []
+    if isinstance(raw_origins, (list, tuple, set)):
+        allowed_origins.extend(str(item or "").strip() for item in raw_origins)
+    elif isinstance(raw_origins, str) and raw_origins.strip():
+        allowed_origins.extend(part.strip() for part in raw_origins.split(","))
+    gui_origin = str(block.get("gui_origin") or "").strip()
+    if gui_origin:
+        allowed_origins.append(gui_origin)
+    env_origins = str(os.environ.get("MEDEIA_API_ALLOWED_ORIGINS") or "").strip()
+    if env_origins:
+        allowed_origins.extend(part.strip() for part in env_origins.split(","))
+    allowed_origins = [origin.rstrip("/") for origin in allowed_origins if origin]
+
+    raw_hosts = block.get("allowed_hosts")
+    allowed_hosts: List[str] = []
+    if isinstance(raw_hosts, (list, tuple, set)):
+        allowed_hosts.extend(str(item or "").strip() for item in raw_hosts)
+    elif isinstance(raw_hosts, str) and raw_hosts.strip():
+        allowed_hosts.extend(part.strip() for part in raw_hosts.split(","))
+    env_hosts = str(os.environ.get("MEDEIA_API_ALLOWED_HOSTS") or "").strip()
+    if env_hosts:
+        allowed_hosts.extend(part.strip() for part in env_hosts.split(","))
+    allowed_hosts = [item.lower().rstrip(".") for item in allowed_hosts if item]
+
     return {
         "enabled": True,
         "host": host,
         "port": port,
         "token": str(block.get("token") or os.environ.get("MEDEIA_API_TOKEN") or "").strip(),
         "url": normalized_url,
+        "allowed_origins": allowed_origins,
+        "allowed_hosts": allowed_hosts,
     }
 
 
@@ -3205,6 +3234,125 @@ class _DualStackThreadingHTTPServer(ThreadingHTTPServer):
         super().server_bind()
 
 
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", "[::]", "*"})
+
+
+def _extract_hostname(raw_host: str) -> str:
+    text = str(raw_host or "").strip()
+    if not text or any(ch.isspace() for ch in text):
+        return ""
+    if text.startswith("["):
+        end = text.find("]")
+        if end < 0:
+            return ""
+        host = text[1:end]
+        rest = text[end + 1 :]
+        if rest and (not rest.startswith(":") or not rest[1:].isdigit()):
+            return ""
+    else:
+        if text.count(":") > 1:
+            host = text
+        elif ":" in text:
+            host, port_part = text.rsplit(":", 1)
+            if not port_part.isdigit():
+                return ""
+        else:
+            host = text
+    host = host.strip().lower().rstrip(".")
+    if not host or "/" in host or "@" in host:
+        return ""
+    return host
+
+
+def _is_ip_literal(hostname: str) -> bool:
+    try:
+        ipaddress.ip_address(hostname)
+        return True
+    except ValueError:
+        return False
+
+
+def _normalize_origin(origin: str) -> str:
+    raw = str(origin or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        return ""
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in {"http", "https"} or not parsed.hostname:
+        return ""
+    if parsed.path not in {"", "/"} or parsed.params or parsed.query or parsed.fragment:
+        return ""
+    host = parsed.hostname.lower().rstrip(".")
+    if ":" in host:
+        host_fmt = f"[{host}]"
+    else:
+        host_fmt = host
+    try:
+        port = parsed.port
+    except ValueError:
+        return ""
+    if port is not None:
+        return f"{scheme}://{host_fmt}:{port}"
+    return f"{scheme}://{host_fmt}"
+
+
+def _is_allowed_host(host_header: str, settings: Dict[str, Any]) -> bool:
+    hostname = _extract_hostname(host_header)
+    if not hostname:
+        return False
+    if hostname in _LOOPBACK_HOSTS:
+        return True
+    configured_hosts = settings.get("allowed_hosts") or ()
+    for item in configured_hosts:
+        allowed = _extract_hostname(str(item or ""))
+        if allowed and hostname == allowed:
+            return True
+    for candidate_url in (settings.get("url"), *(settings.get("allowed_origins") or ())):
+        if not candidate_url:
+            continue
+        try:
+            parsed = urlparse(str(candidate_url))
+            if parsed.hostname and hostname == parsed.hostname.lower().rstrip("."):
+                return True
+        except Exception:
+            continue
+    bind_host = str(settings.get("host") or "127.0.0.1").strip().lower()
+    if bind_host in _WILDCARD_HOSTS:
+        return _is_ip_literal(hostname)
+    bind_norm = _extract_hostname(bind_host)
+    return bool(bind_norm and hostname == bind_norm)
+
+
+def _is_allowed_origin(origin: str, settings: Dict[str, Any]) -> bool:
+    normalized = _normalize_origin(origin)
+    if not normalized:
+        return False
+    parsed = urlparse(normalized)
+    hostname = (parsed.hostname or "").lower().rstrip(".")
+    if hostname in _LOOPBACK_HOSTS:
+        return True
+    configured = settings.get("allowed_origins") or ()
+    for item in configured:
+        norm_item = _normalize_origin(str(item or ""))
+        if norm_item and normalized == norm_item:
+            return True
+    gui_origin = str(settings.get("gui_origin") or "").strip()
+    if gui_origin:
+        norm_gui = _normalize_origin(gui_origin)
+        if norm_gui and normalized == norm_gui:
+            return True
+    bind_host = str(settings.get("host") or "127.0.0.1").strip().lower()
+    if bind_host not in _WILDCARD_HOSTS:
+        bind_norm = _extract_hostname(bind_host)
+        if bind_norm and hostname == bind_norm:
+            return True
+    return False
+
+
 class Handler(BaseHTTPRequestHandler):
     settings: Dict[str, Any] = {}
     protocol_version = "HTTP/1.1"
@@ -3212,15 +3360,34 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         return
 
+    def _host_allowed(self) -> bool:
+        return _is_allowed_host(str(self.headers.get("Host") or ""), self.settings)
+
+    def _send_cors_headers(
+        self,
+        *,
+        methods: Optional[str] = None,
+        headers: Optional[str] = None,
+    ) -> None:
+        self.send_header("Vary", "Origin")
+        origin = str(self.headers.get("Origin") or "").strip()
+        if origin and _is_allowed_origin(origin, self.settings):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            if headers:
+                self.send_header("Access-Control-Allow-Headers", headers)
+            if methods:
+                self.send_header("Access-Control-Allow-Methods", methods)
+
     def _send(self, status: int, payload: Dict[str, Any]) -> None:
         body = b"" if status == 204 else json.dumps(payload).encode("utf-8")
         self.send_response(status)
         if status != 204:
             self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "content-type, x-medeia-token")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self._send_cors_headers(
+            headers="content-type, x-medeia-token",
+            methods="GET, POST, OPTIONS",
+        )
         self.end_headers()
         if body:
             self.wfile.write(body)
@@ -3231,24 +3398,29 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self._send_cors_headers()
         self.end_headers()
         if body:
             self.wfile.write(body)
 
-    def _authorized(self) -> bool:
+    def _authorized(self, *, allow_query_token: bool = False) -> bool:
         token = str(self.settings.get("token") or "")
         if not token:
             return True
-        if self.headers.get("X-Medeia-Token", "") == token:
+        header_token = str(self.headers.get("X-Medeia-Token") or "")
+        if header_token and hmac.compare_digest(header_token, token):
             return True
-        try:
-            from urllib.parse import parse_qs
+        if allow_query_token:
+            try:
+                from urllib.parse import parse_qs
 
-            query_token = (parse_qs(urlparse(self.path).query).get("token") or [""])[0]
-            return query_token == token
-        except Exception:
-            return False
+                query_token = str((parse_qs(urlparse(self.path).query).get("token") or [""])[0] or "")
+                if query_token and hmac.compare_digest(query_token, token):
+                    return True
+            except Exception:
+                return False
+        return False
 
     def _send_file(self, target: Path) -> None:
         import mimetypes
@@ -3291,8 +3463,8 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Disposition",
             f"inline; filename*=UTF-8''{quote(target.name)}",
         )
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "content-type, x-medeia-token")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self._send_cors_headers(headers="content-type, x-medeia-token")
         self.end_headers()
         with open(target, "rb") as handle:
             handle.seek(start)
@@ -3305,9 +3477,19 @@ class Handler(BaseHTTPRequestHandler):
                 remaining -= len(chunk)
 
     def do_OPTIONS(self) -> None:
+        if not self._host_allowed():
+            self._send(403, {"ok": False, "error": "Host not allowed"})
+            return
+        origin = str(self.headers.get("Origin") or "").strip()
+        if origin and not _is_allowed_origin(origin, self.settings):
+            self._send(403, {"ok": False, "error": "Origin not allowed"})
+            return
         self._send(204, {})
 
     def do_GET(self) -> None:
+        if not self._host_allowed():
+            self._send(403, {"ok": False, "error": "Host not allowed"})
+            return
         parsed_url = urlparse(self.path)
         path = parsed_url.path
         if path in {"/", "/install", "/install/"}:
@@ -3416,7 +3598,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, upload_target_fields(plugin_param, instance_param))
             return
         if path == "/file":
-            if not self._authorized():
+            if not self._authorized(allow_query_token=True):
                 self._send(401, {"ok": False, "error": "Bad token"})
                 return
             from urllib.parse import parse_qs
@@ -3445,7 +3627,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"ok": True, "settings": reader_settings(load_config())})
             return
         if path == "/reader/file":
-            if not self._authorized():
+            if not self._authorized(allow_query_token=True):
                 self._send(401, {"ok": False, "error": "Bad token"})
                 return
             from urllib.parse import parse_qs
@@ -3556,7 +3738,8 @@ class Handler(BaseHTTPRequestHandler):
         safe_name = safe_name.replace('"', "").replace("\r", "").replace("\n", "")
         encoded_name = _url_quote(str(filename or "book"), safe="")
         self.send_response(206 if partial else 200)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self._send_cors_headers()
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Type", content_type or "application/octet-stream")
         self.send_header("Content-Length", str(length))
@@ -3630,7 +3813,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(500, {"ok": False, "error": "Could not read reader asset."})
             return
         self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self._send_cors_headers()
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
@@ -3638,6 +3822,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self) -> None:
+        if not self._host_allowed():
+            self._send(403, {"ok": False, "error": "Host not allowed"})
+            return
         path = urlparse(self.path).path
         if path not in {
             "/probe",
@@ -4255,7 +4442,12 @@ def ensure_started(config: Optional[Dict[str, Any]] = None) -> Optional[str]:
             return address
         if _api_already_running(port):
             return address
-        bind_host = str(settings.get("host") or "0.0.0.0").strip() or "0.0.0.0"
+        bind_host = str(settings.get("host") or "127.0.0.1").strip() or "127.0.0.1"
+        bind_norm = _extract_hostname(bind_host)
+        if (bind_host in _WILDCARD_HOSTS or bind_norm not in _LOOPBACK_HOSTS) and not str(settings.get("token") or "").strip():
+            sys.stderr.write(
+                f"Warning: Medeia API is binding to non-loopback host '{bind_host}' without an API token configured.\n"
+            )
         try:
             if bind_host in {"0.0.0.0", "::", "[::]", "*"}:
                 try:
