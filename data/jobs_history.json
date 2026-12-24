@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "counter": 19,
-  "latest": "dbcffbdab722",
-  "saved_at": 1798021488.042347,
+  "counter": 21,
+  "latest": "537e8df20aa0",
+  "saved_at": 1798152443.3995767,
   "jobs": [
     {
       "id": "8a7110276a7f",
@@ -14571,6 +14571,1994 @@
       "updated": 1798021488.0377078,
       "started": 1798021230.2878058,
       "finished": 1798021488.0377078
+    },
+    {
+      "id": "32457c3c40ab",
+      "number": 20,
+      "status": "completed",
+      "command": "search-file -plugin alldebrid id=933696917",
+      "error": "",
+      "percent": 100,
+      "status_text": "Completed",
+      "stages": [
+        {
+          "index": 0,
+          "label": "search-file",
+          "status": "",
+          "percent": 100,
+          "done": 1,
+          "total": 1,
+          "state": "done"
+        }
+      ],
+      "transfers": {},
+      "events": [
+        {
+          "phase": "progress",
+          "event": "pipe-begin",
+          "pipe_index": 0,
+          "pipe_label": "search-file",
+          "total_items": 1,
+          "percent_mode": true,
+          "seq": 1
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-emit",
+          "pipe_index": 0,
+          "pipe_label": "search-file",
+          "completed": 1,
+          "total": 1,
+          "item_label": "Criticality.rar",
+          "seq": 2
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-finish",
+          "pipe_index": 0,
+          "pipe_label": "search-file",
+          "completed": 1,
+          "total": 1,
+          "seq": 3
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-finish",
+          "pipe_index": 0,
+          "pipe_label": "search-file",
+          "completed": 1,
+          "total": 1,
+          "seq": 4
+        }
+      ],
+      "event_seq": 4,
+      "result": {
+        "ok": true,
+        "code": 0,
+        "command": "search-file -plugin alldebrid id=933696917",
+        "error": "",
+        "title": "AllDebrid Files: 933696917",
+        "columns": [
+          "File",
+          "Folder",
+          "ID"
+        ],
+        "rows": [
+          [
+            "Criticality.rar",
+            "Criticality.rar",
+            "933696917"
+          ]
+        ],
+        "actions": [
+          {
+            "label": "Add\u2026",
+            "command": "@1",
+            "pipe": true,
+            "view": "command",
+            "auto_stage": false,
+            "needs_destination": false
+          }
+        ],
+        "total": 1,
+        "details": {
+          "capabilities": {
+            "tags": false,
+            "select": "command"
+          }
+        },
+        "bulk": {
+          "tags": false,
+          "urls": false,
+          "delete": false
+        },
+        "row_sources": [
+          {
+            "plugin": "alldebrid",
+            "instance": ""
+          }
+        ]
+      },
+      "logs": "[job #20] started: search-file -plugin alldebrid id=933696917\n\u250c\u2500 Pipeline execution \u2500\u2510\n\u2502command     @1        \u2502\n\u2502token_count 1         \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Ran \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502command search-file -plugin alldebrid id=933696917\u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 search-file plugin request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502plugin   alldebrid                                \u2502\n\u2502instance <default>                                \u2502\n\u2502query    *                                        \u2502\n\u2502limit    50                                       \u2502\n\u2502filters  {'magnet_id': 933696917, 'view': 'files'}\u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           POST                                                        \u2502\n\u2502url              https://api.alldebrid.com/v4.1/magnet/status                \u2502\n\u2502attempt          1/3                                                         \u2502\n\u2502params           None                                                        \u2502\n\u2502headers          {'User-Agent': 'downlow/1.0', 'Authorization': '***'}       \u2502\n\u2502verify           C:\\Forgejo\\Medeia-Macina-API\\.venv\\Lib\\site-packages\\certif\u2026\u2502\n\u2502follow_redirects False                                                       \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502params  <not provided>                                    \u2502\n\u2502data    {\"id\": \"933696917\", \"files\": \"1\", \"apikey\": \"***\"}\u2502\n\u2502json    <not provided>                                    \u2502\n\u2502content <not provided>                                    \u2502\n\u2502files   <not provided>                                    \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method         POST                                        \u2502\n\u2502url            https://api.alldebrid.com/v4.1/magnet/status\u2502\n\u2502status         200                                         \u2502\n\u2502elapsed        0:00:00.209823                              \u2502\n\u2502content_length None                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502content_type application/json                                                \u2502\n\u2502body_preview {\"status\":\"success\",\"data\":{\"magnets\":{\"id\":933696917,\"filename\u2026\u2502\n\u2502body_length  414                                                             \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           POST                                                        \u2502\n\u2502url              https://api.alldebrid.com/v4/magnet/files                   \u2502\n\u2502attempt          1/3                                                         \u2502\n\u2502params           None                                                        \u2502\n\u2502headers          {'User-Agent': 'downlow/1.0', 'Authorization': '***'}       \u2502\n\u2502verify           C:\\Forgejo\\Medeia-Macina-API\\.venv\\Lib\\site-packages\\certif\u2026\u2502\n\u2502follow_redirects False                                                       \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502params  <not provided>                         \u2502\n\u2502data    {\"id[0]\": \"933696917\", \"apikey\": \"***\"}\u2502\n\u2502json    <not provided>                         \u2502\n\u2502content <not provided>                         \u2502\n\u2502files   <not provided>                         \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method         POST                                     \u2502\n\u2502url            https://api.alldebrid.com/v4/magnet/files\u2502\n\u2502status         200                                      \u2502\n\u2502elapsed        0:00:00.201121                           \u2502\n\u2502content_length None                                     \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502content_type application/json                                                \u2502\n\u2502body_preview {\"status\":\"success\",\"data\":{\"magnets\":[{\"id\":\"933696917\",\"files\u2026\u2502\n\u2502body_length  186                                                             \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500 search-file plugin response \u2500\u2510\n\u2502plugin  alldebrid              \u2502\n\u2502results 1                      \u2502\n\u2502table   alldebrid              \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518",
+      "created": 1798152423.4694593,
+      "updated": 1798152425.1229293,
+      "started": 1798152423.4833841,
+      "finished": 1798152425.1229293
+    },
+    {
+      "id": "537e8df20aa0",
+      "number": 21,
+      "status": "completed",
+      "command": "@1 | file -add -plugin local -instance downloads",
+      "error": "",
+      "percent": 100,
+      "status_text": "Completed",
+      "stages": [
+        {
+          "index": 0,
+          "label": "upload",
+          "status": "",
+          "percent": 100,
+          "done": 1,
+          "total": 1,
+          "state": "done"
+        }
+      ],
+      "transfers": {
+        "Criticality.rar": {
+          "label": "Criticality.rar",
+          "completed": 139610895,
+          "total": 139610895,
+          "percent": 100,
+          "state": "done"
+        }
+      },
+      "events": [
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 132382720,
+          "total": 139610895,
+          "percent": 95,
+          "seq": 1017
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 132382720,
+          "total": 139610895,
+          "percent": 95,
+          "seq": 1018
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 132644864,
+          "total": 139610895,
+          "percent": 95,
+          "seq": 1019
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 132644864,
+          "total": 139610895,
+          "percent": 95,
+          "seq": 1020
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 132907008,
+          "total": 139610895,
+          "percent": 95,
+          "seq": 1021
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 132907008,
+          "total": 139610895,
+          "percent": 95,
+          "seq": 1022
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 133169152,
+          "total": 139610895,
+          "percent": 95,
+          "seq": 1023
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 133169152,
+          "total": 139610895,
+          "percent": 95,
+          "seq": 1024
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 133431296,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1025
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 133431296,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1026
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 133693440,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1027
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 133693440,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1028
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 133955584,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1029
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 133955584,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1030
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 134217728,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1031
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 134217728,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1032
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 134479872,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1033
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 134479872,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1034
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 134742016,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1035
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 134742016,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1036
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 135004160,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1037
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 135004160,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1038
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 135266304,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1039
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 135266304,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1040
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 135528448,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1041
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 135528448,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1042
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 135790592,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1043
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 135790592,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1044
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 136052736,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1045
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 136052736,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1046
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 136314880,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1047
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 136314880,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1048
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 136577024,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1049
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 136577024,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1050
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 136839168,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1051
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 136839168,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1052
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 137101312,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1053
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 137101312,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1054
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 137363456,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1055
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 137363456,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1056
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 137625600,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1057
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 137625600,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1058
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 137887744,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1059
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 137887744,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1060
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 138149888,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1061
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 138149888,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1062
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 138412032,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1063
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 138412032,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1064
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 138674176,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1065
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 138674176,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1066
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 138936320,
+          "total": 139610895,
+          "percent": 100,
+          "seq": 1067
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 138936320,
+          "total": 139610895,
+          "percent": 100,
+          "seq": 1068
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 139198464,
+          "total": 139610895,
+          "percent": 100,
+          "seq": 1069
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 139198464,
+          "total": 139610895,
+          "percent": 100,
+          "seq": 1070
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 139460608,
+          "total": 139610895,
+          "percent": 100,
+          "seq": 1071
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 139460608,
+          "total": 139610895,
+          "percent": 100,
+          "seq": 1072
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 139610895,
+          "total": 139610895,
+          "percent": 100,
+          "seq": 1073
+        },
+        {
+          "phase": "progress",
+          "event": "transfer-finish",
+          "label": "Criticality.rar",
+          "seq": 1074
+        },
+        {
+          "phase": "progress",
+          "event": "status",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "text": "local: copying Criticality.rar",
+          "seq": 1075
+        },
+        {
+          "phase": "progress",
+          "event": "transfer-begin",
+          "label": "Criticality.rar",
+          "total": 139610895,
+          "seq": 1076
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 1048576,
+          "total": 139610895,
+          "percent": 1,
+          "seq": 1077
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 2097152,
+          "total": 139610895,
+          "percent": 2,
+          "seq": 1078
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 3145728,
+          "total": 139610895,
+          "percent": 2,
+          "seq": 1079
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 4194304,
+          "total": 139610895,
+          "percent": 3,
+          "seq": 1080
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 5242880,
+          "total": 139610895,
+          "percent": 4,
+          "seq": 1081
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 6291456,
+          "total": 139610895,
+          "percent": 5,
+          "seq": 1082
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 7340032,
+          "total": 139610895,
+          "percent": 5,
+          "seq": 1083
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 8388608,
+          "total": 139610895,
+          "percent": 6,
+          "seq": 1084
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 9437184,
+          "total": 139610895,
+          "percent": 7,
+          "seq": 1085
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 10485760,
+          "total": 139610895,
+          "percent": 8,
+          "seq": 1086
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 11534336,
+          "total": 139610895,
+          "percent": 8,
+          "seq": 1087
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 12582912,
+          "total": 139610895,
+          "percent": 9,
+          "seq": 1088
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 13631488,
+          "total": 139610895,
+          "percent": 10,
+          "seq": 1089
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 14680064,
+          "total": 139610895,
+          "percent": 11,
+          "seq": 1090
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 15728640,
+          "total": 139610895,
+          "percent": 11,
+          "seq": 1091
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 16777216,
+          "total": 139610895,
+          "percent": 12,
+          "seq": 1092
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 17825792,
+          "total": 139610895,
+          "percent": 13,
+          "seq": 1093
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 18874368,
+          "total": 139610895,
+          "percent": 14,
+          "seq": 1094
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 19922944,
+          "total": 139610895,
+          "percent": 14,
+          "seq": 1095
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 20971520,
+          "total": 139610895,
+          "percent": 15,
+          "seq": 1096
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 22020096,
+          "total": 139610895,
+          "percent": 16,
+          "seq": 1097
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 23068672,
+          "total": 139610895,
+          "percent": 17,
+          "seq": 1098
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 24117248,
+          "total": 139610895,
+          "percent": 17,
+          "seq": 1099
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 25165824,
+          "total": 139610895,
+          "percent": 18,
+          "seq": 1100
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 26214400,
+          "total": 139610895,
+          "percent": 19,
+          "seq": 1101
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 27262976,
+          "total": 139610895,
+          "percent": 20,
+          "seq": 1102
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 28311552,
+          "total": 139610895,
+          "percent": 20,
+          "seq": 1103
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 29360128,
+          "total": 139610895,
+          "percent": 21,
+          "seq": 1104
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 30408704,
+          "total": 139610895,
+          "percent": 22,
+          "seq": 1105
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 31457280,
+          "total": 139610895,
+          "percent": 23,
+          "seq": 1106
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 32505856,
+          "total": 139610895,
+          "percent": 23,
+          "seq": 1107
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 33554432,
+          "total": 139610895,
+          "percent": 24,
+          "seq": 1108
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 34603008,
+          "total": 139610895,
+          "percent": 25,
+          "seq": 1109
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 35651584,
+          "total": 139610895,
+          "percent": 26,
+          "seq": 1110
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 36700160,
+          "total": 139610895,
+          "percent": 26,
+          "seq": 1111
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 37748736,
+          "total": 139610895,
+          "percent": 27,
+          "seq": 1112
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 38797312,
+          "total": 139610895,
+          "percent": 28,
+          "seq": 1113
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 39845888,
+          "total": 139610895,
+          "percent": 29,
+          "seq": 1114
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 40894464,
+          "total": 139610895,
+          "percent": 29,
+          "seq": 1115
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 41943040,
+          "total": 139610895,
+          "percent": 30,
+          "seq": 1116
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 42991616,
+          "total": 139610895,
+          "percent": 31,
+          "seq": 1117
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 44040192,
+          "total": 139610895,
+          "percent": 32,
+          "seq": 1118
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 45088768,
+          "total": 139610895,
+          "percent": 32,
+          "seq": 1119
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 46137344,
+          "total": 139610895,
+          "percent": 33,
+          "seq": 1120
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 47185920,
+          "total": 139610895,
+          "percent": 34,
+          "seq": 1121
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 48234496,
+          "total": 139610895,
+          "percent": 35,
+          "seq": 1122
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 49283072,
+          "total": 139610895,
+          "percent": 35,
+          "seq": 1123
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 50331648,
+          "total": 139610895,
+          "percent": 36,
+          "seq": 1124
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 51380224,
+          "total": 139610895,
+          "percent": 37,
+          "seq": 1125
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 52428800,
+          "total": 139610895,
+          "percent": 38,
+          "seq": 1126
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 53477376,
+          "total": 139610895,
+          "percent": 38,
+          "seq": 1127
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 54525952,
+          "total": 139610895,
+          "percent": 39,
+          "seq": 1128
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 55574528,
+          "total": 139610895,
+          "percent": 40,
+          "seq": 1129
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 56623104,
+          "total": 139610895,
+          "percent": 41,
+          "seq": 1130
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 57671680,
+          "total": 139610895,
+          "percent": 41,
+          "seq": 1131
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 58720256,
+          "total": 139610895,
+          "percent": 42,
+          "seq": 1132
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 59768832,
+          "total": 139610895,
+          "percent": 43,
+          "seq": 1133
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 60817408,
+          "total": 139610895,
+          "percent": 44,
+          "seq": 1134
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 61865984,
+          "total": 139610895,
+          "percent": 44,
+          "seq": 1135
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 62914560,
+          "total": 139610895,
+          "percent": 45,
+          "seq": 1136
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 63963136,
+          "total": 139610895,
+          "percent": 46,
+          "seq": 1137
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 65011712,
+          "total": 139610895,
+          "percent": 47,
+          "seq": 1138
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 66060288,
+          "total": 139610895,
+          "percent": 47,
+          "seq": 1139
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 67108864,
+          "total": 139610895,
+          "percent": 48,
+          "seq": 1140
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 68157440,
+          "total": 139610895,
+          "percent": 49,
+          "seq": 1141
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 69206016,
+          "total": 139610895,
+          "percent": 50,
+          "seq": 1142
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 70254592,
+          "total": 139610895,
+          "percent": 50,
+          "seq": 1143
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 71303168,
+          "total": 139610895,
+          "percent": 51,
+          "seq": 1144
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 72351744,
+          "total": 139610895,
+          "percent": 52,
+          "seq": 1145
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 73400320,
+          "total": 139610895,
+          "percent": 53,
+          "seq": 1146
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 74448896,
+          "total": 139610895,
+          "percent": 53,
+          "seq": 1147
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 75497472,
+          "total": 139610895,
+          "percent": 54,
+          "seq": 1148
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 76546048,
+          "total": 139610895,
+          "percent": 55,
+          "seq": 1149
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 77594624,
+          "total": 139610895,
+          "percent": 56,
+          "seq": 1150
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 78643200,
+          "total": 139610895,
+          "percent": 56,
+          "seq": 1151
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 79691776,
+          "total": 139610895,
+          "percent": 57,
+          "seq": 1152
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 80740352,
+          "total": 139610895,
+          "percent": 58,
+          "seq": 1153
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 81788928,
+          "total": 139610895,
+          "percent": 59,
+          "seq": 1154
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 82837504,
+          "total": 139610895,
+          "percent": 59,
+          "seq": 1155
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 83886080,
+          "total": 139610895,
+          "percent": 60,
+          "seq": 1156
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 84934656,
+          "total": 139610895,
+          "percent": 61,
+          "seq": 1157
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 85983232,
+          "total": 139610895,
+          "percent": 62,
+          "seq": 1158
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 87031808,
+          "total": 139610895,
+          "percent": 62,
+          "seq": 1159
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 88080384,
+          "total": 139610895,
+          "percent": 63,
+          "seq": 1160
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 89128960,
+          "total": 139610895,
+          "percent": 64,
+          "seq": 1161
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 90177536,
+          "total": 139610895,
+          "percent": 65,
+          "seq": 1162
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 91226112,
+          "total": 139610895,
+          "percent": 65,
+          "seq": 1163
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 92274688,
+          "total": 139610895,
+          "percent": 66,
+          "seq": 1164
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 93323264,
+          "total": 139610895,
+          "percent": 67,
+          "seq": 1165
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 94371840,
+          "total": 139610895,
+          "percent": 68,
+          "seq": 1166
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 95420416,
+          "total": 139610895,
+          "percent": 68,
+          "seq": 1167
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 96468992,
+          "total": 139610895,
+          "percent": 69,
+          "seq": 1168
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 97517568,
+          "total": 139610895,
+          "percent": 70,
+          "seq": 1169
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 98566144,
+          "total": 139610895,
+          "percent": 71,
+          "seq": 1170
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 99614720,
+          "total": 139610895,
+          "percent": 71,
+          "seq": 1171
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 100663296,
+          "total": 139610895,
+          "percent": 72,
+          "seq": 1172
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 101711872,
+          "total": 139610895,
+          "percent": 73,
+          "seq": 1173
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 102760448,
+          "total": 139610895,
+          "percent": 74,
+          "seq": 1174
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 103809024,
+          "total": 139610895,
+          "percent": 74,
+          "seq": 1175
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 104857600,
+          "total": 139610895,
+          "percent": 75,
+          "seq": 1176
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 105906176,
+          "total": 139610895,
+          "percent": 76,
+          "seq": 1177
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 106954752,
+          "total": 139610895,
+          "percent": 77,
+          "seq": 1178
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 108003328,
+          "total": 139610895,
+          "percent": 77,
+          "seq": 1179
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 109051904,
+          "total": 139610895,
+          "percent": 78,
+          "seq": 1180
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 110100480,
+          "total": 139610895,
+          "percent": 79,
+          "seq": 1181
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 111149056,
+          "total": 139610895,
+          "percent": 80,
+          "seq": 1182
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 112197632,
+          "total": 139610895,
+          "percent": 80,
+          "seq": 1183
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 113246208,
+          "total": 139610895,
+          "percent": 81,
+          "seq": 1184
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 114294784,
+          "total": 139610895,
+          "percent": 82,
+          "seq": 1185
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 115343360,
+          "total": 139610895,
+          "percent": 83,
+          "seq": 1186
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 116391936,
+          "total": 139610895,
+          "percent": 83,
+          "seq": 1187
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 117440512,
+          "total": 139610895,
+          "percent": 84,
+          "seq": 1188
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 118489088,
+          "total": 139610895,
+          "percent": 85,
+          "seq": 1189
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 119537664,
+          "total": 139610895,
+          "percent": 86,
+          "seq": 1190
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 120586240,
+          "total": 139610895,
+          "percent": 86,
+          "seq": 1191
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 121634816,
+          "total": 139610895,
+          "percent": 87,
+          "seq": 1192
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 122683392,
+          "total": 139610895,
+          "percent": 88,
+          "seq": 1193
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 123731968,
+          "total": 139610895,
+          "percent": 89,
+          "seq": 1194
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 124780544,
+          "total": 139610895,
+          "percent": 89,
+          "seq": 1195
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 125829120,
+          "total": 139610895,
+          "percent": 90,
+          "seq": 1196
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 126877696,
+          "total": 139610895,
+          "percent": 91,
+          "seq": 1197
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 127926272,
+          "total": 139610895,
+          "percent": 92,
+          "seq": 1198
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 128974848,
+          "total": 139610895,
+          "percent": 92,
+          "seq": 1199
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 130023424,
+          "total": 139610895,
+          "percent": 93,
+          "seq": 1200
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 131072000,
+          "total": 139610895,
+          "percent": 94,
+          "seq": 1201
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 132120576,
+          "total": 139610895,
+          "percent": 95,
+          "seq": 1202
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 133169152,
+          "total": 139610895,
+          "percent": 95,
+          "seq": 1203
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 134217728,
+          "total": 139610895,
+          "percent": 96,
+          "seq": 1204
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 135266304,
+          "total": 139610895,
+          "percent": 97,
+          "seq": 1205
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 136314880,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1206
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 137363456,
+          "total": 139610895,
+          "percent": 98,
+          "seq": 1207
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 138412032,
+          "total": 139610895,
+          "percent": 99,
+          "seq": 1208
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 139460608,
+          "total": 139610895,
+          "percent": 100,
+          "seq": 1209
+        },
+        {
+          "phase": "progress",
+          "event": "transfer",
+          "label": "Criticality.rar",
+          "completed": 139610895,
+          "total": 139610895,
+          "percent": 100,
+          "seq": 1210
+        },
+        {
+          "phase": "progress",
+          "event": "transfer-finish",
+          "label": "Criticality.rar",
+          "seq": 1211
+        },
+        {
+          "phase": "progress",
+          "event": "status",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "text": "local: writing metadata for Criticality.rar",
+          "seq": 1212
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-emit",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "completed": 1,
+          "total": 1,
+          "item_label": "Criticality.rar",
+          "seq": 1213
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-finish",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "completed": 1,
+          "total": 1,
+          "seq": 1214
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-finish",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "completed": 1,
+          "total": 1,
+          "seq": 1215
+        },
+        {
+          "phase": "progress",
+          "event": "pipe-finish",
+          "pipe_index": 0,
+          "pipe_label": "upload",
+          "completed": 1,
+          "total": 1,
+          "seq": 1216
+        }
+      ],
+      "event_seq": 1216,
+      "result": {
+        "ok": true,
+        "code": 0,
+        "command": "@1 | file -add -plugin local -instance downloads",
+        "error": "",
+        "title": "Result",
+        "columns": [
+          "File",
+          "Folder",
+          "ID"
+        ],
+        "rows": [
+          [
+            "Criticality.rar",
+            "Criticality.rar",
+            "933696917"
+          ]
+        ],
+        "actions": [
+          {
+            "label": "Add\u2026",
+            "command": "@1",
+            "pipe": true,
+            "view": "command",
+            "auto_stage": false,
+            "needs_destination": false
+          }
+        ],
+        "total": 1,
+        "details": {
+          "capabilities": {
+            "tags": false,
+            "select": "command"
+          }
+        },
+        "bulk": {
+          "tags": false,
+          "urls": false,
+          "delete": false
+        },
+        "row_sources": [
+          {
+            "plugin": "alldebrid",
+            "instance": "local"
+          }
+        ]
+      },
+      "logs": "[job #21] started: @1 | file -add -plugin local -instance downloads\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Pipeline execution \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502command     @1 | file -add -plugin local -instance downloads\u2502\n\u2502token_count 8                                               \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500 Selection replay @1 \u2500\u2500\u2500\u2510\n\u2502selection         @1       \u2502\n\u2502mode              selection\u2502\n\u2502indices           [1]      \u2502\n\u2502items             1        \u2502\n\u2502filtered          1        \u2502\n\u2502stage_table       False    \u2502\n\u2502display_table     False    \u2502\n\u2502stage_is_last     False    \u2502\n\u2502downstream_stages 1        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n [BackendRegistry] Unknown backend type 'api'\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           POST                                                        \u2502\n\u2502url              https://api.alldebrid.com/v4/link/unlock                    \u2502\n\u2502attempt          1/3                                                         \u2502\n\u2502params           None                                                        \u2502\n\u2502headers          {'User-Agent': 'downlow/1.0', 'Authorization': '***'}       \u2502\n\u2502verify           C:\\Forgejo\\Medeia-Macina-API\\.venv\\Lib\\site-packages\\certif\u2026\u2502\n\u2502follow_redirects False                                                       \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP request raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502params  <not provided>                                                       \u2502\n\u2502data    {\"link\":                                                             \u2502\n\u2502        \"https://alldebrid.com/f/7xzxVc3U1exgt0ubQjoMNjWnLDSuzELwRP2zt1Pmz-8\u2026\u2502\n\u2502        \"apikey\": \"***\"}                                                     \u2502\n\u2502json    <not provided>                                                       \u2502\n\u2502content <not provided>                                                       \u2502\n\u2502files   <not provided>                                                       \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method         POST                                    \u2502\n\u2502url            https://api.alldebrid.com/v4/link/unlock\u2502\n\u2502status         200                                     \u2502\n\u2502elapsed        0:00:00.264745                          \u2502\n\u2502content_length None                                    \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP response raw \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502content_type application/json                                                \u2502\n\u2502body_preview {\"status\":\"success\",\"data\":{\"link\":\"https:\\/\\/8sio2e.debrid.it\\\u2026\u2502\n\u2502body_length  258                                                             \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HTTP stream \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502method           GET                                                         \u2502\n\u2502url              https://8sio2e.debrid.it/dl?file=5igp5f8851012ab8d43b3d0    \u2502\n\u2502headers          {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)   \u2502\n\u2502                 AppleWebKit/537.36'}                                        \u2502\n\u2502follow_redirects True                                                        \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518",
+      "created": 1798152435.827701,
+      "updated": 1798152443.393394,
+      "started": 1798152435.8414552,
+      "finished": 1798152443.393394
     }
   ]
 }
