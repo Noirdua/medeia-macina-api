@@ -1260,11 +1260,39 @@ def refresh_discovered_plugins() -> None:
         REGISTRY.discover()
     REGISTRY._discover_external_plugins()
     try:
+        from PluginCore.backend_registry import clear_plugin_backend_class_cache
+
+        # Drop cached "no backend" lookups made before the plugin existed.
+        clear_plugin_backend_class_cache()
+    except Exception:
+        pass
+    _register_new_plugin_commands()
+    try:
         from SYS.cli_completer import clear_completer_plugin_caches
 
         clear_completer_plugin_caches()
     except Exception:
         pass
+
+
+def _register_new_plugin_commands() -> None:
+    """Register ``commands.py`` commands of newly discovered plugins.
+
+    Only runs when cmdlets were already loaded in this process; otherwise the
+    normal first load (``cmdlet.ensure_cmdlet_modules_loaded``) picks the new
+    plugin commands up. Existing command names are never replaced.
+    """
+    try:
+        import sys as _sys
+
+        cmdlet_pkg = _sys.modules.get("cmdlet")
+        if cmdlet_pkg is None or not getattr(cmdlet_pkg, "_MODULES_LOADED", False):
+            return
+        from PluginCore.commands import register_plugin_commands
+
+        register_plugin_commands(cmdlet_pkg.REGISTRY, skip_existing=True)
+    except Exception as exc:
+        log(f"[plugin] Failed to register new plugin commands: {exc}", file=sys.stderr)
 
 
 __all__ = [

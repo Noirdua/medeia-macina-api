@@ -155,12 +155,44 @@ def _load_from_spec(module_name: str, file_path: Path, package_dir: Optional[Pat
     return module
 
 
-def _in_plugin_root(path: Path) -> bool:
+def _builtin_plugin_dirs() -> Tuple[Path, ...]:
+    """Directories that make up the importable ``plugins`` package."""
+    dirs: List[Path] = []
     try:
-        resolved = path.resolve()
-        return any(resolved.parent == root.resolve() for root in _plugin_roots())
+        package = importlib.import_module("plugins")
+        for entry in list(getattr(package, "__path__", None) or []):
+            try:
+                dirs.append(Path(str(entry)).resolve())
+            except Exception:
+                dirs.append(Path(str(entry)))
+    except Exception:
+        pass
+    if not dirs:
+        try:
+            dirs.append((Path(__file__).resolve().parents[1] / "plugins").resolve())
+        except Exception:
+            pass
+    return tuple(dirs)
+
+
+def _in_plugin_root(path: Path) -> bool:
+    """True only when ``path`` is importable as ``plugins.<name>``.
+
+    Plugin folders on ``MEDEIA_PLUGIN_PATH`` / ``MM_PLUGIN_PATH`` (or passed as
+    an explicit path) live outside the ``plugins`` package, so they are loaded
+    from their file location instead of being imported by package name.
+    """
+    try:
+        parent = path.resolve().parent
     except Exception:
         return False
+    for root in _builtin_plugin_dirs():
+        try:
+            if parent == root.resolve():
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def _load_module(name: str, path: Path) -> Tuple[Optional[Any], Optional[str]]:

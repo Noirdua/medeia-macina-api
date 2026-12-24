@@ -978,6 +978,18 @@ def _plugin_http_routes(plugin_name: str, cls: Any) -> List[Dict[str, str]]:
     return out
 
 
+def _plugin_catalog_label(cls: Any, name: str) -> str:
+    """Display label for /catalog: optional PLUGIN_LABEL, else PLUGIN_DESCRIPTION, else name."""
+    for attr in ("PLUGIN_LABEL", "PLUGIN_DESCRIPTION"):
+        try:
+            value = getattr(cls, attr, "")
+        except Exception:
+            value = ""
+        if isinstance(value, str) and value.strip():
+            return value
+    return name
+
+
 def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from PluginCore.registry import REGISTRY
     from SYS.config import default_store_plugin, load_config
@@ -1007,7 +1019,7 @@ def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             configured = False
         plugins.append({
             "name": name,
-            "label": str(getattr(cls, "PLUGIN_DESCRIPTION", "") or name),
+            "label": _plugin_catalog_label(cls, name),
             "cmdlets": sorted(getattr(info, "supported_cmdlets", []) or []),
             "instances": _plugin_instances(config, name),
             "query_fields": _plugin_query_fields(name, config),

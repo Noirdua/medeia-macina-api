@@ -702,7 +702,17 @@ class Plugin(ABC):
             "choices": ["Option 1", "Option 2"],
             "placeholder": "Paste value here"
         }
+
+        Plugins may either override this classmethod or declare the same list
+        as a ``CONFIG_SCHEMA`` class attribute. An overriding classmethod
+        always wins; the attribute is only consulted by this default
+        implementation.
         """
+        schema = cls.__dict__.get("CONFIG_SCHEMA")
+        if schema is None:
+            schema = getattr(cls, "CONFIG_SCHEMA", None)
+        if isinstance(schema, (list, tuple)) and schema and all(isinstance(field, dict) for field in schema):
+            return [dict(field) for field in schema]
         return []
 
     @classmethod

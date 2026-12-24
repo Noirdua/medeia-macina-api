@@ -51,8 +51,12 @@ Write the plugin once and it works everywhere:
 
 Two things to know:
 
-- **Restart the API server** after adding or changing a plugin; plugins are
-  loaded at startup.
+- **Reload:** plugins installed with `.plugin -add` (including from a local
+  folder) are picked up by the running API without a restart: the plugin
+  refresh re-scans plugin folders, clears cached storage-backend lookups, and
+  registers new `commands.py` commands (commands that are already registered
+  are left unchanged). If you copy or edit plugin files by hand, restart the
+  API server so the changed code is loaded.
 - **API auth:** when the server has a token configured, every request (including
   plugin routes) must send it in the `X-Medeia-Token` header.
 
@@ -157,8 +161,23 @@ small download plugin, `quotebox`.
 
 ### 1. Configuration & credentials
 
-Declare settings with the **`config_schema(cls)` classmethod**. There is no
-`CONFIG_SCHEMA` attribute; a class attribute by that name is ignored.
+Declare settings either as a **`CONFIG_SCHEMA = [...]` class attribute** or by
+overriding the **`config_schema(cls)` classmethod** (use the classmethod when
+the schema is dynamic). If a plugin overrides `config_schema()`, that
+classmethod wins; otherwise the default implementation returns copies of the
+dicts in `CONFIG_SCHEMA`.
+
+```python
+class Greeter(Plugin):
+    ...
+    CONFIG_SCHEMA = [
+        {"key": "greeting", "label": "Greeting", "type": "text", "default": "Hello"},
+        {"key": "api_key", "label": "API Key", "type": "secret",
+         "secret": True, "required": False},
+    ]
+```
+
+The same schema written as a classmethod:
 
 ```python
 class Greeter(Plugin):
@@ -193,6 +212,9 @@ Other configuration attributes:
   plugin-specific login/verification flow in the settings UI. Leave it empty
   for ordinary key/token settings.
 - `CONFIG_HELP`: text shown in `.config` explaining how to get a key.
+- `PLUGIN_LABEL`: optional short display name used as the plugin's `label` in
+  `GET /catalog` (and therefore in the CLI/GUI). When it is not set, the label
+  falls back to `PLUGIN_DESCRIPTION`, then to the plugin name.
 - `validate(self) -> bool`: return `True` when the plugin is configured and
   usable. **Return a `bool`**; `python -m PluginCore.validate` warns if it
   returns anything else (for example an `(ok, message)` tuple).
@@ -393,10 +415,13 @@ COMMANDS = [CMDLET]
 > server log; the CLI user never sees them. `set_result_message()` sends the
 > text back to the CLI/GUI.
 
-Then, after restarting the API: `greet Audrion` prints `Hello, Audrion!`.
+Then install the plugin (`.plugin -add greeter` or `.plugin -add ./greeter`); `greet Audrion` prints `Hello, Audrion!`.
 
-Note: `commands.py` is loaded as `plugins.<name>.commands`, so it works when
-the plugin is installed under `medeia-macina-api/plugins/`.
+`commands.py` works both for plugins installed under
+`medeia-macina-api/plugins/` (loaded as `plugins.<name>.commands`) and for
+plugins loaded from a directory on `MEDEIA_PLUGIN_PATH` / `MM_PLUGIN_PATH`.
+Use relative imports (for example `from .helper import TEXT`) for your own
+modules.
 
 ### 9. Dependencies
 
@@ -462,18 +487,41 @@ subclasses `Plugin`, `PLUGIN_NAME`, the API version, that
 `SUPPORTED_CMDLETS` match implemented methods, `config_schema()`, auto-stages,
 and command help in `commands.py`. It exits non-zero on failure.
 
-Current caveats:
+Plugins kept outside the repo validate the same way. Pass the plugin folder
+directly, or set `MEDEIA_PLUGIN_PATH` (or `MM_PLUGIN_PATH`) to its parent
+directory and validate by name:
 
-- `python -m PluginCore.validate` and `commands.py` work best when the plugin
-  lives under `medeia-macina-api/plugins/`. Develop there (or copy your plugin
-  there) before validating.
-- To install a plugin from a local folder elsewhere, point the plugin source at
-  its **parent** directory and add it by name:
+```bash
+python -m PluginCore.validate /path/to/my-plugins/greeter
+MEDEIA_PLUGIN_PATH=/path/to/my-plugins python -m PluginCore.validate greeter
+```
 
-  ```
-  .plugin -source /path/to/my-plugins      # parent dir that contains greeter/
-  .plugin -add greeter
-  ```
+Storage backends defined by plugins on `MEDEIA_PLUGIN_PATH` are discovered by
+the backend registry too.
+
+### Install from a local folder
+
+`.plugin -add` accepts a path to a plugin folder (one that contains
+`__init__.py`) and copies it into `medeia-macina-api/plugins/<folder name>`:
+
+```
+.plugin -add /path/to/myplugin
+.plugin -add ./myplugin          # relative to the current directory
+.plugin -add ~/dev/myplugin
+```
+
+A bare name (`.plugin -add greeter`) is still looked up in the plugin catalog
+or the configured source. To install a folder in the current directory by
+name, prefix it with `./`. You can also point the plugin source at the
+folder's **parent** directory and add it by name:
+
+```
+.plugin -source /path/to/my-plugins      # parent dir that contains greeter/
+.plugin -add greeter
+```
+
+After installing, the running API refreshes its plugin list, so the new plugin
+and its commands are available without restarting the server.
 
 ### Test with pytest
 
@@ -521,10 +569,11 @@ Published plugins live in the
 - [ ] `PLUGIN_VERSION`, `PLUGIN_AUTHOR`, `PLUGIN_DESCRIPTION`, `PLUGIN_API_VERSION = 1`.
 - [ ] Imports come from `PluginCore.api`; own modules use relative imports.
 - [ ] `SUPPORTED_CMDLETS` lists only what you implement.
-- [ ] Settings declared with `config_schema()`; `validate()` returns `bool`.
+- [ ] Settings declared with `CONFIG_SCHEMA = [...]` or `config_schema()`; `validate()` returns `bool`.
 - [ ] `download()` returns a `Path` (use `result.path` from `download_direct_file`).
 - [ ] Custom commands in `commands.py` report output with `pipeline_context.set_result_message()`.
-- [ ] `python -m PluginCore.validate plugins/<name>` passes, then restart the API.
+- [ ] `python -m PluginCore.validate plugins/<name>` (or the path to your plugin folder) passes.
+- [ ] Installed with `.plugin -add <name>` or `.plugin -add /path/to/<name>`; restart the API only if you copied or edited files by hand.
 
 ## Reference
 
