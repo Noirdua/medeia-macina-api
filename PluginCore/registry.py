@@ -286,6 +286,19 @@ class PluginRegistry:
         """Register a plugin class with canonical and alias names."""
         if plugin_class in self._uninstalled_classes:
             raise ValueError("Plugin has been uninstalled")
+        from PluginCore.api import (
+            SUPPORTED_PLUGIN_API_VERSIONS,
+            is_supported_plugin_api_version,
+        )
+        api_version = getattr(plugin_class, "PLUGIN_API_VERSION", 1)
+        if not is_supported_plugin_api_version(api_version):
+            msg = (
+                f"Unsupported PLUGIN_API_VERSION {api_version!r} on "
+                f"{getattr(plugin_class, '__name__', plugin_class)} "
+                f"(supported: {SUPPORTED_PLUGIN_API_VERSIONS})"
+            )
+            log(f"[plugin] {msg}", file=sys.stderr)
+            raise ValueError(msg)
         candidates = self._candidate_names(plugin_class, override_name)
         if not candidates:
             raise ValueError("plugin name candidates are required")

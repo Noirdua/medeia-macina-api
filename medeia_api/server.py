@@ -428,7 +428,8 @@ def _run_upload_job(
 
         uploaded = 0
         failures: List[str] = []
-        resolved_plugin = plugin_name or "hydrusnetwork"
+        from SYS.config import default_store_plugin
+        resolved_plugin = plugin_name or default_store_plugin()
         from SYS.result_table import Row, Table
 
         combined_table = Table(title="Upload", preserve_order=True)
@@ -606,7 +607,9 @@ def upload_commit(body: Dict[str, Any]) -> Dict[str, Any]:
         if not candidate.is_file():
             raise ValueError(f"File not found: {raw_path}")
         normalized_paths.append(str(candidate.resolve()))
-    plugin_name = str(body.get("plugin") or "hydrusnetwork").strip() or "hydrusnetwork"
+    from SYS.config import default_store_plugin
+    _default_store = default_store_plugin()
+    plugin_name = str(body.get("plugin") or _default_store).strip() or _default_store
     instance_name = str(body.get("instance") or "").strip()
     raw_targets = body.get("targets") if isinstance(body.get("targets"), dict) else {}
     targets: Dict[str, str] = {
@@ -1017,7 +1020,8 @@ def build_command(body: Dict[str, Any]) -> str:
     if plugin and action != "add":
         command += " -plugin " + plugin
     elif action == "add":
-        command += " -plugin " + (plugin or "hydrusnetwork")
+        from SYS.config import default_store_plugin
+        command += " -plugin " + (plugin or default_store_plugin())
     if instance:
         command += " -instance " + _quote(instance)
     return command
@@ -2487,7 +2491,8 @@ def edit_tags(body: Dict[str, Any]) -> Dict[str, Any]:
     result = _execute_tokens_payload(tokenize_command(command), command, preserve_navigation=True)
     if not result.get("ok"):
         return result
-    shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": "hydrusnetwork"}, 1)
+    from SYS.config import default_store_plugin
+    shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": default_store_plugin()}, 1)
     shown["command"] = command
     return shown
 
@@ -2519,7 +2524,8 @@ def edit_title(body: Dict[str, Any]) -> Dict[str, Any]:
     result = _execute_tokens_payload(tokenize_command(command), command, preserve_navigation=True)
     if not result.get("ok"):
         return result
-    shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": "hydrusnetwork"}, 1)
+    from SYS.config import default_store_plugin
+    shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": default_store_plugin()}, 1)
     shown["command"] = command
     return shown
 
@@ -2740,7 +2746,8 @@ def delete_items(body: Dict[str, Any]) -> Dict[str, Any]:
         if plugin_name and not _plugin_profile(plugin_name).get("delete"):
             skipped.append(f"{instance}:{file_hash[:8]}")
             continue
-        name = plugin_name or "hydrusnetwork"
+        from SYS.config import default_store_plugin
+        name = plugin_name or default_store_plugin(config)
         plugin_obj = plugins.get(name)
         if plugin_obj is None:
             try:
@@ -2973,7 +2980,8 @@ def edit_urls(body: Dict[str, Any]) -> Dict[str, Any]:
             ok = bool(backend.delete_url(file_hash, mutation_urls))
     if not ok:
         raise ValueError(f"URL {action} failed.")
-    shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": "hydrusnetwork"}, 1)
+    from SYS.config import default_store_plugin
+    shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": default_store_plugin()}, 1)
     shown["command"] = f"{action} URL(s) on {instance}"
     return shown
 
@@ -3353,6 +3361,48 @@ def _is_allowed_origin(origin: str, settings: Dict[str, Any]) -> bool:
     return False
 
 
+def _dispatch_plugin_http_route(
+    method: str,
+    path: str,
+    *,
+    query: Optional[Dict[str, List[str]]] = None,
+    body: Optional[Dict[str, Any]] = None,
+    headers: Optional[Dict[str, str]] = None,
+) -> Tuple[int, Dict[str, Any]]:
+    """Dispatch GET/POST requests for /plugin/<plugin_name>/<subpath>."""
+    raw = str(path or "").strip()
+    if not raw.startswith("/plugin/"):
+        return 404, {"ok": False, "error": "Not found"}
+    rest = raw[len("/plugin/"):]
+    parts = rest.split("/", 1)
+    plugin_name = str(parts[0] or '').strip().lower()
+    subpath = "/" + parts[1].lstrip("/") if len(parts) > 1 and parts[1] else "/"
+    import re
+    if not plugin_name or not re.fullmatch(r'[a-z0-9_.-]+', plugin_name):
+        return 404, {"ok": False, "error": "Unknown plugin."}
+    from SYS.config import load_config
+    from PluginCore.registry import get_plugin
+    plugin = get_plugin(plugin_name, load_config())
+    if plugin is None:
+        return 404, {"ok": False, "error": f"Unknown plugin: {plugin_name}"}
+    handler = getattr(plugin, "handle_http_route", None)
+    if not callable(handler):
+        return 404, {"ok": False, "error": f"Plugin {plugin_name!r} has no HTTP routes."}
+    result = handler(
+        method,
+        subpath,
+        query=query or {},
+        body=body or {},
+        headers=headers or {},
+    )
+    if result is None:
+        return 404, {"ok": False, "error": f"Unknown route for plugin {plugin_name!r}: {method} {subpath}"}
+    if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], dict):
+        return int(result[0]), result[1]
+    if isinstance(result, dict):
+        return 200, result
+    return 500, {"ok": False, "error": "Plugin HTTP route returned an invalid response."}
+
 class Handler(BaseHTTPRequestHandler):
     settings: Dict[str, Any] = {}
     protocol_version = "HTTP/1.1"
@@ -3681,6 +3731,27 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(400, {"ok": False, "error": "Reader request needs a path or url."})
             return
+        if path.startswith("/plugin/"):
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            from urllib.parse import parse_qs
+            try:
+                status, payload = _dispatch_plugin_http_route(
+                    "GET",
+                    path,
+                    query=parse_qs(parsed_url.query),
+                    body={},
+                    headers={k: v for k, v in self.headers.items()},
+                )
+            except ValueError as exc:
+                self._send(400, {"ok": False, "error": str(exc)})
+                return
+            except Exception as exc:
+                self._send(500, {"ok": False, "error": str(exc)})
+                return
+            self._send(status, payload)
+            return
         if path != "/status":
             self._send(404, {"ok": False, "error": "Not found"})
             return
@@ -3860,7 +3931,7 @@ class Handler(BaseHTTPRequestHandler):
             "/jobs/clear",
             "/jobs/load",
             "/token",
-        }:
+        } and not path.startswith("/plugin/"):
             self._send(404, {"ok": False, "error": "Not found"})
             return
         if not self._authorized():
@@ -3887,6 +3958,18 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"ok": False, "error": "Request body must be a JSON object."})
             return
         try:
+            if path.startswith("/plugin/"):
+                from urllib.parse import parse_qs
+                parsed_post = urlparse(self.path)
+                status, payload = _dispatch_plugin_http_route(
+                    "POST",
+                    path,
+                    query=parse_qs(parsed_post.query),
+                    body=body,
+                    headers={k: v for k, v in self.headers.items()},
+                )
+                self._send(status, payload)
+                return
             if path == "/history":
                 direction = str(body.get("direction") or "").strip().lower()
                 if direction not in {"previous", "prev", "next"}:
@@ -4074,7 +4157,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, response)
                 return
             if path == "/item/delete":
-                plugin_name = str(body.get("plugin") or "hydrusnetwork").strip()
+                from SYS.config import default_store_plugin
+                plugin_name = str(body.get("plugin") or default_store_plugin()).strip()
                 file_hash = str(body.get("hash") or "").strip()
                 instance = str(body.get("instance") or "").strip()
                 if not plugin_name or not file_hash or not instance:

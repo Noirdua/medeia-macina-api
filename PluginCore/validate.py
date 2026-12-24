@@ -4,6 +4,7 @@ import argparse
 import importlib
 import importlib.util
 import inspect
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -415,6 +416,57 @@ def _check_url_decls(plugin_class: Type[Plugin], report: PluginReport) -> None:
         _issue(report, "warning", "url", "URL_DOMAINS should be a sequence of hosts")
 
 
+def _check_api_version(plugin_class: Type[Plugin], report: PluginReport) -> None:
+    from PluginCore.api import (
+        SUPPORTED_PLUGIN_API_VERSIONS,
+        is_supported_plugin_api_version,
+    )
+    api_version = getattr(plugin_class, "PLUGIN_API_VERSION", 1)
+    if not is_supported_plugin_api_version(api_version):
+        _issue(
+            report,
+            "error",
+            "api_version",
+            f"Unsupported PLUGIN_API_VERSION {api_version!r} (supported: {SUPPORTED_PLUGIN_API_VERSIONS})",
+        )
+
+
+def _plugin_declared_requires(path: Path) -> set[str]:
+    """Best-effort static extraction of declared optional pip requirements."""
+    declared: set[str] = set()
+    req_file = (path / 'requirements.txt') if path.is_dir() else None
+    if req_file is not None and req_file.is_file():
+        try:
+            for line in req_file.read_text(encoding='utf-8', errors='replace').splitlines():
+                line = line.split('#', 1)[0].strip()
+                if not line:
+                    continue
+                pkg = re.split(r'[<>=!~\[;\s]', line, maxsplit=1)[0].strip().lower()
+                if pkg:
+                    declared.add(pkg)
+                    declared.add(pkg.replace('-', '_'))
+        except Exception:
+            pass
+    init_file = (path / '__init__.py') if path.is_dir() else path
+    if init_file.is_file():
+        try:
+            import ast
+            tree = ast.parse(init_file.read_text(encoding='utf-8', errors='replace'))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name) and target.id == 'PLUGIN_REQUIRES':
+                            val = ast.literal_eval(node.value)
+                            if isinstance(val, (list, tuple, set)):
+                                for item in val:
+                                    pkg = re.split(r'[<>=!~\[;\s]', str(item), maxsplit=1)[0].strip().lower()
+                                    if pkg:
+                                        declared.add(pkg)
+                                        declared.add(pkg.replace('-', '_'))
+        except Exception:
+            pass
+    return declared
+
 def _validate_plugin_class(
     plugin_class: Type[Plugin],
     folder_name: str,
@@ -426,6 +478,7 @@ def _validate_plugin_class(
     report.version = str(getattr(plugin_class, "PLUGIN_VERSION", "") or "").strip()
     report.author = str(getattr(plugin_class, "PLUGIN_AUTHOR", "") or "").strip()
     report.description = str(getattr(plugin_class, "PLUGIN_DESCRIPTION", "") or "").strip()
+    _check_api_version(plugin_class, report)
     _check_name(plugin_class, folder_name, report)
     _check_schema(plugin_class, report)
     _check_detail_fields(plugin_class, report)
@@ -517,6 +570,13 @@ def validate_entry(name: str, path: Path) -> PluginReport:
 
     module, error = _load_module(name, path)
     if error:
+        missing_match = re.search(r"ModuleNotFoundError: No module named ['\"]?([\w.-]+)", error)
+        if missing_match:
+            missing_mod = missing_match.group(1).split(".", 1)[0].strip().lower()
+            declared_requires = _plugin_declared_requires(path)
+            if missing_mod and (missing_mod in declared_requires or missing_mod.replace('_', '-') in declared_requires):
+                _issue(report, "warning", "optional_dependency", f"Optional dependency not installed: {error}")
+                return report
         _issue(report, "error", "import", error)
         return report
 

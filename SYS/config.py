@@ -112,6 +112,23 @@ def wrap_tag_placeholder(inner: str, config: Optional[Dict[str, Any]] = None) ->
     return f"{get_tag_placeholder_prefix(config)}({inner})"
 
 
+def default_store_plugin(config: Optional[Dict[str, Any]] = None) -> str:
+    """Return the configured default storage plugin name (fallback: hydrusnetwork)."""
+    env_override = str(os.environ.get("MEDEIA_DEFAULT_STORE") or "").strip().lower()
+    if env_override:
+        return env_override
+    cfg = config if isinstance(config, dict) else load_config()
+    if isinstance(cfg, dict):
+        general = cfg.get("general")
+        if isinstance(general, dict):
+            raw = str(general.get("default_store") or "").strip().lower()
+            if raw:
+                return raw
+        raw_top = str(cfg.get("default_store") or "").strip().lower()
+        if raw_top:
+            return raw_top
+    return "hydrusnetwork"
+
 def get_date_format(config: Optional[Dict[str, Any]] = None) -> str:
     raw = ""
     if isinstance(config, dict):
