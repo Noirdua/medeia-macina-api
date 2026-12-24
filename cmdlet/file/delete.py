@@ -494,7 +494,8 @@ class Delete_File(sh.Cmdlet):
         deleted_rows: List[Dict[str, Any]] = []
         skip_hydrus_hashes: set[str] = set()
         if conserve != "hydrus":
-            hydrus_provider = plugin_for_storage(config) or get_plugin("hydrusnetwork", config)
+            from SYS.config import default_store_plugin
+            hydrus_provider = plugin_for_storage(config) or get_plugin(default_store_plugin(config), config)
             by_store: Dict[str, List[str]] = {}
             if hydrus_provider is not None:
                 for item in items:

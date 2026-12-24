@@ -496,14 +496,17 @@ def _is_isbn_choice(res: Any) -> bool:
 def _file_result_row(res: Any) -> Dict[str, Any]:
     tags = [t for t in _extract_item_tags(res) if isinstance(t, str) and t.strip()]
     title = _display_title_from_result(res)
+    from SYS.config import default_store_plugin
+
+    fallback_plugin = default_store_plugin()
     try:
         file_hash = str(get_field(res, "hash") or "").strip()
         store = str(get_field(res, "store") or get_field(res, "instance") or "").strip()
-        plugin = str(get_field(res, "plugin") or "hydrusnetwork").strip()
+        plugin = str(get_field(res, "plugin") or fallback_plugin).strip()
     except Exception:
         file_hash = ""
         store = ""
-        plugin = "hydrusnetwork"
+        plugin = fallback_plugin
     return {
         "hash": file_hash,
         "store": store,

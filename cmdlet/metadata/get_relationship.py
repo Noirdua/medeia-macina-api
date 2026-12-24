@@ -115,7 +115,8 @@ def _run(result: Any, _args: Sequence[str], config: Dict[str, Any]) -> int:
         except Exception:
             relationship_source = None
     if relationship_source is None:
-        relationship_source = get_plugin("hydrusnetwork", config)
+        from SYS.config import default_store_plugin
+        relationship_source = get_plugin(default_store_plugin(config), config)
 
     if hash_hex:
         try:

@@ -228,3 +228,152 @@ def test_plugin_http_routes_dispatch_and_auth():
         httpd.shutdown()
         httpd.server_close()
         unregister_plugin('demo_http_route')
+def test_catalog_exposes_default_store_and_plugin_http_routes(monkeypatch):
+    from PluginCore.api import Plugin
+    from PluginCore.registry import register_plugin, unregister_plugin
+    from medeia_api.server import catalog
+
+    class CatalogRoutePlugin(Plugin):
+        PLUGIN_NAME = "demo_catalog_routes"
+        PLUGIN_API_VERSION = 1
+        HTTP_ROUTES = {
+            "POST note": "handle_note",
+            "GET /config": "handle_config",
+        }
+
+        def validate(self) -> bool:
+            return True
+
+        def handle_note(self, request):
+            return {"ok": True}
+
+        def handle_config(self, request):
+            return {"ok": True}
+
+    register_plugin(CatalogRoutePlugin, replace=True)
+    monkeypatch.setenv("MEDEIA_DEFAULT_STORE", "customstore")
+    try:
+        payload = catalog(config={})
+        assert payload["ok"] is True
+        assert payload["default_store"] == "customstore"
+        entry = next(p for p in payload["plugins"] if p["name"] == "demo_catalog_routes")
+        assert entry["http_routes"] == [
+            {"method": "GET", "subpath": "/config", "path": "/plugin/demo_catalog_routes/config"},
+            {"method": "POST", "subpath": "/note", "path": "/plugin/demo_catalog_routes/note"},
+        ]
+    finally:
+        unregister_plugin("demo_catalog_routes")
+
+
+def test_legacy_routes_delegate_to_plugin_http_routes_with_fallback(monkeypatch):
+    import sys
+    import types
+    from PluginCore.api import Plugin
+    from PluginCore.registry import get_plugin_class, register_plugin, unregister_plugin
+
+    saved = {
+        name: get_plugin_class(name)
+        for name in ("ocr", "mpv", "foliate")
+    }
+
+    class FakeOcr(Plugin):
+        PLUGIN_NAME = "ocr"
+        PLUGIN_API_VERSION = 1
+        HTTP_ROUTES = {"POST /note": "http_note"}
+
+        def validate(self) -> bool:
+            return True
+
+        def http_note(self, request):
+            return 200, {"ok": True, "delegated": "ocr", "body": request["body"]}
+
+    class FakeMpv(Plugin):
+        PLUGIN_NAME = "mpv"
+        PLUGIN_API_VERSION = 1
+        HTTP_ROUTES = {"POST /play": "http_play"}
+
+        def validate(self) -> bool:
+            return True
+
+        def http_play(self, request):
+            return 200, {"ok": True, "delegated": "mpv", "path": request["body"].get("path")}
+
+    class FakeFoliate(Plugin):
+        PLUGIN_NAME = "foliate"
+        PLUGIN_API_VERSION = 1
+        HTTP_ROUTES = {"GET /config": "http_config"}
+
+        def validate(self) -> bool:
+            return True
+
+        def http_config(self, request):
+            return 200, {"ok": True, "delegated": "foliate", "settings": {"theme": "sepia"}}
+
+    register_plugin(FakeOcr, replace=True)
+    register_plugin(FakeMpv, replace=True)
+    register_plugin(FakeFoliate, replace=True)
+    httpd, base_url = _start_test_server(token="delegate-secret")
+    try:
+        st, payload = _http_json(
+            f"{base_url}/ocr/note",
+            method="POST",
+            token="delegate-secret",
+            body={"hash": "abc", "note": "OCR"},
+        )
+        assert st == 200 and payload["delegated"] == "ocr" and payload["body"]["hash"] == "abc"
+
+        st, payload = _http_json(
+            f"{base_url}/mpv/play",
+            method="POST",
+            token="delegate-secret",
+            body={"path": "https://example.com/a.mp4"},
+        )
+        assert st == 200 and payload["delegated"] == "mpv" and payload["path"] == "https://example.com/a.mp4"
+
+        st, payload = _http_json(
+            f"{base_url}/reader/config",
+            token="delegate-secret",
+        )
+        assert st == 200 and payload["delegated"] == "foliate" and payload["settings"] == {"theme": "sepia"}
+
+        # Fallback when an older plugin without HTTP_ROUTES is registered
+        class LegacyOcr(Plugin):
+            PLUGIN_NAME = "ocr"
+            PLUGIN_API_VERSION = 1
+
+            def validate(self) -> bool:
+                return True
+
+        unregister_plugin("ocr")
+        register_plugin(LegacyOcr, replace=True)
+        fake_mod = types.ModuleType("plugins.ocr")
+        fake_mod.apply_library_ocr = lambda h, inst, path, note: {
+            "ok": True,
+            "fallback": True,
+            "hash": h,
+            "note": note,
+        }
+        monkeypatch.setitem(sys.modules, "plugins.ocr", fake_mod)
+        st, payload = _http_json(
+            f"{base_url}/ocr/note",
+            method="POST",
+            token="delegate-secret",
+            body={"hash": "deadbeef", "note": "Legacy"},
+        )
+        assert st == 200 and payload == {"ok": True, "fallback": True, "hash": "deadbeef", "note": "Legacy"}
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        for name in ("ocr", "mpv", "foliate"):
+            unregister_plugin(name)
+            cls = saved.get(name)
+            if cls is not None:
+                register_plugin(cls, replace=True)
+
+
+def test_cmdlet_uses_configured_default_store_plugin(monkeypatch):
+    from cmdlet.metadata import tag_add
+
+    monkeypatch.setenv("MEDEIA_DEFAULT_STORE", "mycustomstore")
+    row = tag_add._file_result_row({"hash": "abcd", "store": "s1", "tag": ["a:b"]})
+    assert row["plugin"] == "mycustomstore"
