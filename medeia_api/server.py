@@ -948,9 +948,39 @@ def _plugin_query_fields(name: str, config: Dict[str, Any]) -> List[Dict[str, An
     return fields
 
 
+def _plugin_http_routes(plugin_name: str, cls: Any) -> List[Dict[str, str]]:
+    """Return normalized HTTP route descriptors declared on a plugin class."""
+    routes = getattr(cls, "HTTP_ROUTES", None)
+    if not isinstance(routes, dict) or not routes:
+        return []
+    out: List[Dict[str, str]] = []
+    seen = set()
+    for raw_key in routes.keys():
+        key = str(raw_key or "").strip()
+        if not key:
+            continue
+        parts = key.split(None, 1)
+        if len(parts) == 2:
+            method = parts[0].strip().upper()
+            raw_sub = parts[1].strip()
+        else:
+            method = "ANY"
+            raw_sub = key
+        stripped = raw_sub.lstrip("/")
+        subpath = "/" + stripped if stripped else "/"
+        full_path = f"/plugin/{plugin_name}{subpath}" if subpath != "/" else f"/plugin/{plugin_name}/"
+        dedup = (method, full_path)
+        if dedup in seen:
+            continue
+        seen.add(dedup)
+        out.append({"method": method, "subpath": subpath, "path": full_path})
+    out.sort(key=lambda item: (item["path"], item["method"]))
+    return out
+
+
 def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from PluginCore.registry import REGISTRY
-    from SYS.config import load_config
+    from SYS.config import default_store_plugin, load_config
 
     if config is None:
         config = load_config()
@@ -986,6 +1016,7 @@ def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
             "supports_search": "search-file" in set(getattr(info, "supported_cmdlets", []) or []),
             "configured": configured,
             "available": bool(configured and not missing_deps),
+            "http_routes": _plugin_http_routes(name, cls),
         })
     plugins.sort(key=lambda item: item["name"])
     commands: List[Dict[str, Any]] = []
@@ -995,7 +1026,13 @@ def catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         commands = build_command_catalog()
     except Exception:
         commands = []
-    return {"ok": True, "actions": list(_ACTIONS), "plugins": plugins, "commands": commands}
+    return {
+        "ok": True,
+        "default_store": default_store_plugin(config),
+        "actions": list(_ACTIONS),
+        "plugins": plugins,
+        "commands": commands,
+    }
 
 
 def build_command(body: Dict[str, Any]) -> str:
@@ -3403,6 +3440,47 @@ def _dispatch_plugin_http_route(
         return 200, result
     return 500, {"ok": False, "error": "Plugin HTTP route returned an invalid response."}
 
+
+def _try_plugin_http_route(
+    plugin_name: str,
+    method: str,
+    subpath: str,
+    *,
+    query: Optional[Dict[str, List[str]]] = None,
+    body: Optional[Dict[str, Any]] = None,
+    headers: Optional[Dict[str, str]] = None,
+) -> Optional[Tuple[int, Dict[str, Any]]]:
+    """Try dispatching a legacy route through a plugin's HTTP_ROUTES.
+
+    Returns (status, payload) when the plugin handles the route, or None when
+    the plugin is unavailable or does not declare the route (allowing legacy
+    fallback).
+    """
+    from SYS.config import load_config
+    from PluginCore.registry import get_plugin
+
+    plugin = get_plugin(plugin_name, load_config())
+    if plugin is None:
+        return None
+    handler = getattr(plugin, "handle_http_route", None)
+    if not callable(handler):
+        return None
+    result = handler(
+        method,
+        subpath,
+        query=query or {},
+        body=body or {},
+        headers=headers or {},
+    )
+    if result is None:
+        return None
+    if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], dict):
+        return int(result[0]), result[1]
+    if isinstance(result, dict):
+        return 200, result
+    return 500, {"ok": False, "error": "Plugin HTTP route returned an invalid response."}
+
+
 class Handler(BaseHTTPRequestHandler):
     settings: Dict[str, Any] = {}
     protocol_version = "HTTP/1.1"
@@ -3666,6 +3744,24 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/reader/config":
             if not self._authorized():
                 self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            from urllib.parse import parse_qs
+            try:
+                delegated = _try_plugin_http_route(
+                    "foliate",
+                    "GET",
+                    "/config",
+                    query=parse_qs(parsed_url.query),
+                    headers={k: v for k, v in self.headers.items()},
+                )
+            except ValueError as exc:
+                self._send(400, {"ok": False, "error": str(exc)})
+                return
+            except Exception as exc:
+                self._send(500, {"ok": False, "error": str(exc)})
+                return
+            if delegated is not None:
+                self._send(delegated[0], delegated[1])
                 return
             from SYS.config import load_config
             try:
@@ -4028,6 +4124,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, run_plugin_tool(body))
                 return
             if path == "/ocr/note":
+                delegated = _try_plugin_http_route(
+                    "ocr",
+                    "POST",
+                    "/note",
+                    body=body,
+                    headers={k: v for k, v in self.headers.items()},
+                )
+                if delegated is not None:
+                    self._send(delegated[0], delegated[1])
+                    return
                 from plugins.ocr import apply_library_ocr
 
                 self._send(200, apply_library_ocr(
@@ -4205,6 +4311,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, upload_commit(body))
                 return
             if path == "/mpv/play":
+                delegated = _try_plugin_http_route(
+                    "mpv",
+                    "POST",
+                    "/play",
+                    body=body,
+                    headers={k: v for k, v in self.headers.items()},
+                )
+                if delegated is not None:
+                    self._send(delegated[0], delegated[1])
+                    return
                 raw_target = str(body.get("path") or "").strip()
                 if raw_target.lower().startswith(("http://", "https://")):
                     if not is_mpv_media_url(raw_target):

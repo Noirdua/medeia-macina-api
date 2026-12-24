@@ -562,8 +562,9 @@ def _prefetch_hydrus_urls(items: Sequence[Any], config: Dict[str, Any]) -> Dict[
         return {}
     try:
         from PluginCore.registry import get_plugin
+        from SYS.config import default_store_plugin
 
-        hydrus = get_plugin("hydrusnetwork", config)
+        hydrus = get_plugin(default_store_plugin(config), config)
     except Exception:
         hydrus = None
     if hydrus is None:
@@ -639,8 +640,9 @@ def _collect_item_urls(
         else:
             try:
                 from PluginCore.registry import get_plugin
+                from SYS.config import default_store_plugin
 
-                hydrus = get_plugin("hydrusnetwork", config)
+                hydrus = get_plugin(default_store_plugin(config), config)
                 if hydrus is not None and hydrus.is_store_name(store):
                     _name, backend = hydrus.resolve_backend(store)
                     getter = getattr(backend, "get_url", None)
@@ -859,8 +861,10 @@ def _publish_book_candidates(
         if file_key not in file_numbers:
             file_numbers[file_key] = len(file_numbers) + 1
         file_label = f"[{file_numbers[file_key]}] {item_title or file_hash[:12]}"
+        from SYS.config import default_store_plugin
+
         store = str(entry.get("store") or entry.get("instance") or "").strip()
-        plugin = str(entry.get("plugin") or "hydrusnetwork").strip()
+        plugin = str(entry.get("plugin") or default_store_plugin()).strip()
         item_author = str(entry.get("item_author") or "").strip()
         for candidate in entry.get("candidates") or []:
             if item_author and not _author_matches(item_author, str(candidate.get("author") or "")):
@@ -1209,6 +1213,7 @@ class Auto_Tag(Cmdlet):
                         if extra.lower() not in {t.lower() for t in existing + suggested}:
                             suggested.append(extra)
                 elif len(candidates) > 1:
+                    from SYS.config import default_store_plugin
                     file_hash_b, store_b = _item_hash_store(item)
                     book_candidates.append(
                         {
@@ -1217,7 +1222,7 @@ class Auto_Tag(Cmdlet):
                             "hash": file_hash_b,
                             "store": store_b,
                             "instance": store_b or str(get_field(item, "instance") or "").strip(),
-                            "plugin": str(get_field(item, "plugin") or "hydrusnetwork").strip(),
+                            "plugin": str(get_field(item, "plugin") or default_store_plugin(config)).strip(),
                             "candidates": candidates,
                         }
                     )
@@ -1324,8 +1329,9 @@ class Auto_Tag(Cmdlet):
             return 0
 
         from PluginCore.registry import get_plugin
+        from SYS.config import default_store_plugin
 
-        hydrus = get_plugin("hydrusnetwork", config)
+        hydrus = get_plugin(default_store_plugin(config), config)
         try:
             progress.set_status("writing tags")
         except Exception:
