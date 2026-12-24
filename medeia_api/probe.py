@@ -6,7 +6,27 @@ import threading
 from typing import Any, Dict, List, Optional
 
 
-def _format_rows(url: str) -> List[Dict[str, Any]]:
+def _cookiefile_for(url: str) -> Optional[str]:
+    try:
+        from medeia_api.cookie_files import cookiefile_for_url
+
+        matched = cookiefile_for_url(url)
+        if matched is not None and matched.is_file():
+            return str(matched)
+    except Exception:
+        pass
+    try:
+        from plugins.ytdlp.tooling import YtDlpTool, usable_cookiefile
+
+        fallback = usable_cookiefile(YtDlpTool({}).resolve_cookiefile())
+        if fallback is not None:
+            return str(fallback)
+    except Exception:
+        pass
+    return None
+
+
+def _format_rows(url: str, cookiefile: Optional[str] = None) -> List[Dict[str, Any]]:
     from plugins.ytdlp.tooling import (
         collapse_picker_formats,
         get_selection_format_id,
@@ -14,7 +34,7 @@ def _format_rows(url: str) -> List[Dict[str, Any]]:
         list_formats,
     )
 
-    formats = list_formats(url, no_playlist=True, timeout_seconds=25) or []
+    formats = list_formats(url, no_playlist=True, timeout_seconds=25, cookiefile=cookiefile) or []
 
     def _num(value: Any) -> float:
         try:
@@ -309,6 +329,121 @@ def _attach_probe_duplicate_check(result: Dict[str, Any], url: str) -> Dict[str,
     return result
 
 
+def _looks_like_playlist_url(url: str) -> bool:
+    from urllib.parse import parse_qs, urlparse
+
+    parsed = urlparse(str(url or ""))
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    youtube = host.endswith(("youtube.com", "youtu.be", "music.youtube.com"))
+    if not youtube:
+        return False
+    if "list" in parse_qs(parsed.query):
+        return True
+    path = parsed.path.lower()
+    return path.startswith("/@") or any(
+        part in path for part in ("/playlist", "/channel/", "/c/", "/user/", "/videos", "/streams", "/shorts")
+    )
+
+
+def _entry_page_url(entry: Any, extractor: str) -> str:
+    if not isinstance(entry, dict):
+        return ""
+    for key in ("webpage_url", "original_url", "url"):
+        value = str(entry.get(key) or "").strip()
+        if value.startswith(("http://", "https://")):
+            return value
+    entry_id = str(entry.get("id") or "").strip()
+    if entry_id and "youtube" in str(extractor or "").lower():
+        return f"https://www.youtube.com/watch?v={entry_id}"
+    return ""
+
+
+def _duration_text(value: Any) -> str:
+    try:
+        seconds = int(float(value))
+    except (TypeError, ValueError):
+        return str(value or "").strip()
+    if seconds <= 0:
+        return ""
+    minutes, secs = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
+
+
+_PLAYLIST_FORMATS: List[Dict[str, Any]] = [
+    {"id": "audio", "label": "Audio only", "kind": "audio", "format": "Audio", "ext": "m4a", "resolution": "best audio", "vcodec": "none", "acodec": "bestaudio"},
+    {"id": "360", "label": "Max 360p", "kind": "video", "format": "Video", "ext": "mp4", "resolution": "360p", "height": 360},
+    {"id": "480", "label": "Max 480p", "kind": "video", "format": "Video", "ext": "mp4", "resolution": "480p", "height": 480},
+    {"id": "720", "label": "Max 720p", "kind": "video", "format": "Video", "ext": "mp4", "resolution": "720p", "height": 720},
+    {"id": "1080", "label": "Max 1080p", "kind": "video", "format": "Video", "ext": "mp4", "resolution": "1080p", "height": 1080},
+    {"id": "1440", "label": "Max 1440p", "kind": "video", "format": "Video", "ext": "mp4", "resolution": "1440p", "height": 1440},
+    {"id": "2160", "label": "Max 2160p", "kind": "video", "format": "Video", "ext": "mp4", "resolution": "2160p", "height": 2160},
+    {"id": "best", "label": "Best available", "kind": "video", "format": "Video", "ext": "mp4", "resolution": "best"},
+]
+
+
+def playlist_format_rows() -> List[Dict[str, Any]]:
+    return [dict(row) for row in _PLAYLIST_FORMATS]
+
+
+def _publish_playlist_entries(url: str, info: Dict[str, Any]) -> bool:
+    entries = info.get("entries") if isinstance(info.get("entries"), list) else []
+    if len(entries) <= 1:
+        return False
+    from SYS.payload_builders import build_table_result_payload
+    from SYS.pipeline_state import set_last_result_table
+    from SYS.result_table import Table
+
+    extractor = str(info.get("extractor") or "")
+    table = Table(preserve_order=True)
+    title = str(info.get("title") or "").strip() or "Playlist"
+    table.title = title
+    table_type = "youtube" if "youtube" in extractor.lower() else "download-file"
+    try:
+        table.set_table(table_type)
+    except Exception:
+        table.table = table_type
+    table.set_source_command("download-file", ["-url", url])
+    rows: List[Dict[str, Any]] = []
+    for idx, entry in enumerate(entries[:200], 1):
+        if not isinstance(entry, dict):
+            continue
+        entry_url = _entry_page_url(entry, extractor)
+        if not entry_url:
+            continue
+        item_title = str(entry.get("title") or f"Item {idx}")
+        uploader = str(entry.get("uploader") or entry.get("channel") or info.get("uploader") or "")
+        duration = _duration_text(entry.get("duration"))
+        action = ["download-file", "-url", entry_url]
+        row = build_table_result_payload(
+            table="download-file",
+            title=item_title,
+            detail=uploader,
+            columns=[
+                ("#", str(idx)),
+                ("Title", item_title),
+                ("Duration", duration),
+                ("Uploader", uploader),
+            ],
+            selection_args=action[1:],
+            selection_action=action,
+            media_kind="playlist-item",
+            playlist_index=idx,
+            url=entry_url,
+            target=entry_url,
+        )
+        rows.append(row)
+        table.add_result(row)
+    if not rows:
+        return False
+    set_last_result_table(table, rows)
+    return True
+
+
 def probe(url: str) -> Dict[str, Any]:
     direct_info = _probe_direct_file_info(url)
     if direct_info is not None:
@@ -379,27 +514,32 @@ def probe(url: str) -> Dict[str, Any]:
 
     from plugins.ytdlp.tooling import probe_url
 
+    playlist_url = _looks_like_playlist_url(url)
+    cookiefile = _cookiefile_for(url)
     formats_state: Dict[str, Any] = {"rows": [], "error": ""}
 
     def _formats_worker() -> None:
         try:
-            formats_state["rows"] = _format_rows(url)
+            formats_state["rows"] = _format_rows(url, cookiefile)
         except Exception as exc:
             formats_state["error"] = str(exc)
 
-    worker = threading.Thread(target=_formats_worker, daemon=True, name="medeia-probe-formats")
-    worker.start()
-    info = probe_url(url, no_playlist=True, timeout_seconds=40) or {}
-    worker.join(timeout=30)
+    worker = None
+    if not playlist_url:
+        worker = threading.Thread(target=_formats_worker, daemon=True, name="medeia-probe-formats")
+        worker.start()
+    info = probe_url(url, no_playlist=not playlist_url, timeout_seconds=40, cookiefile=cookiefile) or {}
+    if worker is not None:
+        worker.join(timeout=30)
     if not info.get("title") and not info.get("extractor"):
         try:
-            retry = probe_url(url, no_playlist=True, timeout_seconds=15) or {}
+            retry = probe_url(url, no_playlist=True, timeout_seconds=15, cookiefile=cookiefile) or {}
             if retry.get("title") or retry.get("extractor"):
                 info = retry
         except Exception:
             pass
     entries = info.get("entries") if isinstance(info.get("entries"), list) else []
-    warning = formats_state["error"]
+    warning = str(info.get("_error") or formats_state["error"] or "")
     if not info.get("title") and not info.get("extractor") and plugin_name:
         warning = warning or f"{plugin_name} did not return probe metadata for this URL."
     result = _normalize_probe_result(
@@ -436,7 +576,7 @@ def probe(url: str) -> Dict[str, Any]:
                 result["plugin"] = "direct"
                 result["download_plugin"] = ""
             result["warning"] = ""
-        elif _probe_playwright_available():
+        elif _probe_playwright_available() and not any(part in str(result.get("warning") or "").lower() for part in ("sign in", "not a bot", "cookies")):
             result["formats"] = [{
                 "id": "__screenshot__",
                 "label": "Capture page screenshot (Playwright)",
@@ -455,8 +595,34 @@ def probe(url: str) -> Dict[str, Any]:
             result["download_plugin"] = "playwright"
             if str(result.get("extractor") or "").strip().lower() in {"", "generic"}:
                 result["extractor"] = "Web page"
-            result["warning"] = "No direct file or media formats detected. You can capture a page screenshot with Playwright."
+            auth_error = any(part in str(result.get("warning") or "").lower() for part in ("sign in", "not a bot", "cookies"))
+            if auth_error:
+                try:
+                    from medeia_api.cookie_files import cookiefile_for_url, cookiefile_has_login
+
+                    matched = cookiefile_for_url(url)
+                    if matched is not None and not cookiefile_has_login(matched):
+                        result["warning"] = (
+                            "YouTube asked for a signed-in session. The installed cookie file is loaded, "
+                            "but it has no login cookies (SID, LOGIN_INFO, or __Secure-1PSID). "
+                            "Export cookies again while signed in to youtube.com and upload that file."
+                        )
+                except Exception:
+                    pass
+            else:
+                result["warning"] = "No direct file or media formats detected. You can capture a page screenshot with Playwright."
         elif not result.get("warning"):
             result["warning"] = "No downloadable file or media formats detected for this URL."
+
+    entries = info.get("entries") if isinstance(info.get("entries"), list) else []
+    if len(entries) > 1 and _publish_playlist_entries(url, info):
+        result["playlist"] = True
+        result["entries"] = len(entries)
+        result["result_table_ready"] = True
+        result["formats"] = playlist_format_rows()
+        result["warning"] = f"{len(entries)} playlist videos are listed in the result table. Choose audio-only or a max resolution, then download the playlist or selected rows."
+        if str(result.get("plugin") or "") == "playwright":
+            result["plugin"] = "ytdlp"
+            result["download_plugin"] = "ytdlp"
 
     return _attach_probe_duplicate_check(result, url)

@@ -799,6 +799,38 @@ def set_last_result_table_overlay(
     state.display_subject = subject
 
 
+def snapshot_result_navigation() -> Dict[str, Any]:
+    """Capture table history so a details refresh can avoid an extra Back step."""
+    state = _get_pipeline_state()
+    return {
+        "history": list(state.result_table_history),
+        "forward": list(state.result_table_forward),
+        "table": state.last_result_table,
+        "items": list(state.last_result_items or []),
+        "subject": state.last_result_subject,
+        "display_table": state.display_table,
+        "display_items": list(state.display_items or []),
+        "display_subject": state.display_subject,
+        "stage_table": state.current_stage_table,
+    }
+
+
+def restore_result_navigation(snapshot: Dict[str, Any]) -> None:
+    """Put table navigation back after a command that only refreshed the open item."""
+    if not isinstance(snapshot, dict):
+        return
+    state = _get_pipeline_state()
+    state.result_table_history = list(snapshot.get("history") or [])
+    state.result_table_forward = list(snapshot.get("forward") or [])
+    state.last_result_table = snapshot.get("table")
+    state.last_result_items = list(snapshot.get("items") or [])
+    state.last_result_subject = snapshot.get("subject")
+    state.display_table = snapshot.get("display_table")
+    state.display_items = list(snapshot.get("display_items") or [])
+    state.display_subject = snapshot.get("display_subject")
+    state.current_stage_table = snapshot.get("stage_table")
+
+
 # ---------------------------------------------------------------------------
 # Result table: items only (no history, no table)
 # ---------------------------------------------------------------------------
@@ -1445,6 +1477,8 @@ __all__ = [
     "set_last_result_table",
     "set_last_result_table_overlay",
     "set_last_result_items_only",
+    "snapshot_result_navigation",
+    "restore_result_navigation",
     # History navigation
     "restore_previous_result_table",
     "restore_next_result_table",

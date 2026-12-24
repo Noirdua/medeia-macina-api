@@ -12,7 +12,7 @@ from PluginCore.registry import get_plugin
 logger = logging.getLogger(__name__)
 
 _FLAG_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
-_VARIADIC_FLAG_ALLOWLIST = {"query", "instance", "plugin", "store"}
+_VARIADIC_FLAG_ALLOWLIST = {"query", "instance", "plugin", "store", "url"}
 
 try:
     from .config import get_local_storage_path

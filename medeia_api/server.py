@@ -1090,6 +1090,7 @@ def _execute_tokens_payload(
     command_text: str,
     *,
     use_current_state: bool = False,
+    preserve_navigation: bool = False,
 ) -> Dict[str, Any]:
     from SYS.pipeline_state import (
         get_display_table,
@@ -1139,11 +1140,22 @@ def _execute_tokens_payload(
             payload["error"] = f"Command failed ({code})"
         return payload
 
+    def _execute_preserving_navigation() -> Dict[str, Any]:
+        if not preserve_navigation:
+            return _execute_once()
+        from SYS.pipeline_state import restore_result_navigation, snapshot_result_navigation
+
+        navigation = snapshot_result_navigation()
+        try:
+            return _execute_once()
+        finally:
+            restore_result_navigation(navigation)
+
     if use_current_state:
-        return _execute_once()
+        return _execute_preserving_navigation()
     with _JOB_RUN_LOCK:
         with _pipeline_context():
-            return _execute_once()
+            return _execute_preserving_navigation()
 
 
 def _adopt_job_pipeline_state(job_state: Any) -> None:
@@ -1308,6 +1320,63 @@ def _ensure_jobs_loaded() -> None:
         _save_jobs_state()
 
 
+def _download_output_dir() -> Path:
+    from SYS.config import load_config, resolve_output_dir
+
+    return Path(resolve_output_dir(load_config())).resolve()
+
+
+def _safe_held_path(path: Path, root: Path) -> Optional[Path]:
+    try:
+        resolved = path.expanduser().resolve()
+        root_resolved = root.resolve()
+    except Exception:
+        return None
+    if not resolved.is_file():
+        return None
+    if resolved == root_resolved or root_resolved not in resolved.parents:
+        return None
+    return resolved
+
+
+def _job_held_files(job: Dict[str, Any]) -> List[Path]:
+    status = str(job.get("status") or "").lower()
+    stages = [stage for stage in job.get("stages", []) if isinstance(stage, dict)]
+    upload_done = any(
+        str(stage.get("label") or "").lower() == "upload" and stage.get("state") == "done"
+        for stage in stages
+    )
+    if status == "completed" and upload_done:
+        return []
+    root = _download_output_dir()
+    found: List[Path] = []
+    seen = set()
+    transfers = job.get("transfers") or {}
+    items = transfers.values() if isinstance(transfers, dict) else transfers
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw = str(item.get("path") or "").strip()
+        candidate = Path(raw) if raw else root / str(item.get("label") or "")
+        safe = _safe_held_path(candidate, root)
+        if safe is None or str(safe) in seen:
+            continue
+        seen.add(str(safe))
+        found.append(safe)
+    return found
+
+
+def _delete_held_files(paths: List[Path]) -> int:
+    removed = 0
+    for path in paths:
+        try:
+            path.unlink()
+            removed += 1
+        except Exception:
+            continue
+    return removed
+
+
 def _clear_jobs_history() -> Dict[str, Any]:
     global _LATEST_JOB_ID
     _ensure_jobs_loaded()
@@ -1317,8 +1386,12 @@ def _clear_jobs_history() -> Dict[str, Any]:
             if str(job.get("status") or "").lower() in {"queued", "running"}
         }
         removed = [key for key in _JOBS.keys() if key not in active_ids]
+        held: List[Path] = []
         for key in removed:
+            job = _JOBS.get(key) or {}
+            held.extend(_job_held_files(job))
             _JOBS.pop(key, None)
+        _delete_held_files(held)
         if _LATEST_JOB_ID in removed:
             remaining = [
                 job for job in _JOBS.values()
@@ -1498,6 +1571,13 @@ def _update_job_from_event(job: Dict[str, Any], payload: Dict[str, Any]) -> None
             if event == "transfer-finish":
                 item["state"] = "done"
                 item["percent"] = 100
+                if not item.get("path"):
+                    try:
+                        safe = _safe_held_path(_download_output_dir() / str(item.get("label") or ""), _download_output_dir())
+                        if safe is not None:
+                            item["path"] = str(safe)
+                    except Exception:
+                        pass
     if stages:
         job["percent"] = int(round(sum(float(stage.get("percent") or 0) for stage in stages) / len(stages)))
     elif payload.get("percent") is not None:
@@ -1609,11 +1689,24 @@ def _run_job(
                                 stage["status"] = ""
                         else:
                             target["percent"] = min(99, int(target.get("percent") or 0))
+                            marked_failure = False
+                            error_text = str(target.get("error") or "").lower()
+                            download_failed = "failed urls" in error_text or "yt-dlp" in error_text or "download failed" in error_text
                             for stage in stages:
-                                if stage.get("state") != "done":
+                                label = str(stage.get("label") or "").lower()
+                                if download_failed and label == "download":
                                     stage["state"] = "failed"
-                            if stages and stages[-1].get("state") == "done":
-                                stages[-1]["state"] = "failed"
+                                    marked_failure = True
+                                    continue
+                                if stage.get("state") == "done" and not (download_failed and label == "download"):
+                                    continue
+                                if not marked_failure:
+                                    stage["state"] = "failed"
+                                    marked_failure = True
+                                else:
+                                    stage["state"] = "queued"
+                                    stage["percent"] = 0
+                                    stage["status"] = ""
                         target["finished"] = time.time()
                         target["updated"] = target["finished"]
             except Exception as exc:
@@ -2361,7 +2454,7 @@ def edit_tags(body: Dict[str, Any]) -> Dict[str, Any]:
         _log(f"Tag {action}: instance={instance} hash={file_hash} tags={','.join(clean)}")
     except Exception:
         pass
-    result = _execute_tokens_payload(tokenize_command(command), command)
+    result = _execute_tokens_payload(tokenize_command(command), command, preserve_navigation=True)
     if not result.get("ok"):
         return result
     shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": "hydrusnetwork"}, 1)
@@ -2393,7 +2486,7 @@ def edit_title(body: Dict[str, Any]) -> Dict[str, Any]:
         _log(f"Title edit: instance={instance} hash={file_hash} title={title}")
     except Exception:
         pass
-    result = _execute_tokens_payload(tokenize_command(command), command)
+    result = _execute_tokens_payload(tokenize_command(command), command, preserve_navigation=True)
     if not result.get("ok"):
         return result
     shown = _show_item({"hash": file_hash, "hash_hex": file_hash, "instance": instance, "plugin": "hydrusnetwork"}, 1)
@@ -2863,6 +2956,7 @@ def pipe_row(
     indices: Optional[List[Any]] = None,
     tags: Optional[Any] = None,
     targets: Optional[Any] = None,
+    download_format: str = "",
 ) -> Dict[str, Any]:
     act = str(action or "add").strip().lower()
     if act not in {"add", "scrape", "auto", "autotag", "metadata-auto"}:
@@ -3001,6 +3095,36 @@ def pipe_row(
         if any(ch in value_text for ch in ' \t\r\n,"[]'):
             value_text = '"' + value_text.replace('"', '') + '"'
         query_parts.append(f"{key_text}:{value_text}")
+    chosen_format = str(download_format or "").strip().lower()
+    if chosen_format in {"audio", "best", "144", "240", "360", "480", "720", "1080", "1440", "2160"}:
+        video_urls: List[str] = []
+        for selected_index in selected:
+            item = source_items[selected_index - 1] if 0 < selected_index <= len(source_items) else None
+            item_meta = item if isinstance(item, dict) else {}
+            if str(item_meta.get("media_kind") or "") != "playlist-item":
+                video_urls = []
+                break
+            video_url = str(item_meta.get("url") or item_meta.get("target") or "").strip()
+            if not video_url:
+                video_urls = []
+                break
+            video_urls.append(video_url)
+        if video_urls:
+            tokens = ["file", "-download"]
+            for video_url in video_urls:
+                tokens.extend(["-url", video_url])
+            tokens.extend(["-query", f"format:{chosen_format}", "-plugin", "ytdlp", "|", "file", "-add", "-plugin", target_plugin])
+            if instance_name:
+                tokens.extend(["-instance", instance_name])
+            if query_parts:
+                tokens.extend(["-query", ",".join(query_parts)])
+            if tag_values:
+                metadata_tokens = ["|", "metadata", "-add"]
+                if instance_name:
+                    metadata_tokens.extend(["-instance", instance_name])
+                metadata_tokens.extend(["-tag", ",".join(tag_values)])
+                tokens.extend(metadata_tokens)
+            return _start_job(" ".join(tokens), tokens, seed_items=seed_items)
     if query_parts:
         tokens.extend(["-query", ",".join(query_parts)])
     if tag_values:
@@ -3222,6 +3346,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(401, {"ok": False, "error": "Bad token"})
                 return
             self._send(200, catalog())
+            return
+        if path == "/plugins/cookies":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            from .cookie_files import list_cookie_files
+
+            self._send(200, {"ok": True, "files": list_cookie_files()})
             return
         if path == "/plugins/config":
             if not self._authorized():
@@ -3521,6 +3653,7 @@ class Handler(BaseHTTPRequestHandler):
             "/shutdown",
             "/history",
             "/plugins/config",
+            "/plugins/cookies",
             "/plugins/source",
             "/plugins/available",
             "/plugins/install",
@@ -3528,6 +3661,7 @@ class Handler(BaseHTTPRequestHandler):
             "/plugins/test",
             "/plugins/auth",
             "/tools/run",
+            "/ocr/note",
             "/file/delete",
             "/item/delete",
             "/items/delete",
@@ -3536,6 +3670,7 @@ class Handler(BaseHTTPRequestHandler):
             "/upload/commit",
             "/mpv/play",
             "/jobs/clear",
+            "/jobs/load",
             "/token",
         }:
             self._send(404, {"ok": False, "error": "Not found"})
@@ -3571,6 +3706,22 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/plugins/config":
                 self._send(200, save_plugin_config(body))
                 return
+            if path == "/plugins/cookies":
+                from .cookie_files import delete_cookie_file, list_cookie_files, save_cookie_file
+
+                action = str(body.get("action") or "upload").strip().lower()
+                if action == "delete":
+                    delete_cookie_file(str(body.get("id") or ""))
+                    self._send(200, {"ok": True, "files": list_cookie_files()})
+                    return
+                try:
+                    sites = body.get("sites") if isinstance(body.get("sites"), list) else str(body.get("sites") or "").split(",")
+                    saved = save_cookie_file(str(body.get("name") or ""), [str(item) for item in sites], str(body.get("content") or ""))
+                except ValueError as exc:
+                    self._send(400, {"ok": False, "error": str(exc)})
+                    return
+                self._send(200, {"ok": True, "file": saved, "files": list_cookie_files()})
+                return
             if path == "/plugins/source":
                 self._send(200, save_plugin_source(body))
                 return
@@ -3592,6 +3743,48 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/tools/run":
                 self._send(200, run_plugin_tool(body))
                 return
+            if path == "/ocr/note":
+                from plugins.ocr import apply_library_ocr
+
+                self._send(200, apply_library_ocr(
+                    str(body.get("hash") or ""),
+                    str(body.get("instance") or ""),
+                    str(body.get("path") or ""),
+                    str(body.get("note") or "OCR"),
+                ))
+                return
+            if path == "/jobs/load":
+                job_id = str(body.get("job_id") or "").strip()
+                job = _JOBS.get(job_id) if job_id else None
+                if not job:
+                    self._send(404, {"ok": False, "error": "Job not found"})
+                    return
+                files = _job_held_files(job)
+                if not files:
+                    self._send(400, {"ok": False, "error": "No downloaded files are still on disk for this job."})
+                    return
+                from SYS.payload_builders import build_table_result_payload
+                from SYS.pipeline_state import set_last_result_table
+                from SYS.result_table import Table
+
+                table = Table(title=f"Job #{job.get('number') or ''} downloaded files", preserve_order=True)
+                table.set_table("file")
+                rows = []
+                for path in files:
+                    row = build_table_result_payload(
+                        table="file",
+                        title=path.name,
+                        detail=str(path.parent),
+                        columns=[("File", path.name), ("Folder", str(path.parent)), ("Size", str(path.stat().st_size))],
+                        path=str(path),
+                        target=str(path),
+                    )
+                    rows.append(row)
+                    table.add_result(row)
+                with _pipeline_context():
+                    set_last_result_table(table, rows)
+                    self._send(200, {"ok": True, **_table_payload()})
+                return
             if path == "/jobs/clear":
                 self._send(200, _clear_jobs_history())
                 return
@@ -3608,7 +3801,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not url.lower().startswith(("http://", "https://")):
                     self._send(400, {"ok": False, "error": "URL must be http(s)."})
                     return
-                self._send(200, probe(url))
+                with _pipeline_context():
+                    result = probe(url)
+                    if result.get("result_table_ready"):
+                        result["result_table"] = _table_payload()
+                self._send(200, result)
                 return
             if path == "/search":
                 self._send(200, run_search_command(body))
@@ -3753,6 +3950,7 @@ class Handler(BaseHTTPRequestHandler):
                     indices=indices_value,
                     tags=body.get("tags"),
                     targets=body.get("targets") if body.get("targets") is not None else body.get("upload_targets"),
+                    download_format=str(body.get("format") or ""),
                 ))
                 return
             if path == "/select":
@@ -3978,7 +4176,7 @@ def start_background(*, quiet: bool = False) -> int:
             log_file.close()
         except Exception:
             pass
-    deadline = time.time() + 15.0
+    deadline = time.time() + 60.0
     data: Optional[Dict[str, Any]] = None
     while time.time() < deadline:
         time.sleep(0.25)
@@ -3995,12 +4193,19 @@ def start_background(*, quiet: bool = False) -> int:
             print(f"Medeia API started at http://{host}:{port} (pid {data.get('pid', proc.pid)})")
             print(f"Log: {log_path}")
         return 0
+    if proc.poll() is None:
+        if not quiet:
+            print(f"Medeia API is still starting (pid {proc.pid}). See {log_path}")
+        return 0
     if not quiet:
         print(f"Medeia API did not start. See {log_path}")
         try:
-            tail = log_path.read_text(encoding="utf-8", errors="replace")[-1000:]
+            text = log_path.read_text(encoding="utf-8", errors="replace")
+            marker = "--- starting "
+            start_at = text.rfind(marker)
+            tail = text[start_at:] if start_at >= 0 else text[-1000:]
             if tail.strip():
-                print(tail.strip())
+                print(tail.strip()[-1000:])
         except Exception:
             pass
     return 1

@@ -264,11 +264,22 @@ class PipelineExecutor:
         return None
 
     @staticmethod
-    def _keep_failed_stage_emits(ctx: Any, stage_ctx: Any) -> None:
+    def _stage_emits(stage_ctx: Any, fallback: Any = None) -> list:
         try:
             emits = list(getattr(stage_ctx, "emits", []) or [])
         except Exception:
             emits = []
+        if emits:
+            return emits
+        if isinstance(fallback, list):
+            return [item for item in fallback if item is not None]
+        if fallback is not None:
+            return [fallback]
+        return []
+
+    @staticmethod
+    def _keep_failed_stage_emits(ctx: Any, stage_ctx: Any, fallback: Any = None) -> None:
+        emits = PipelineExecutor._stage_emits(stage_ctx, fallback)
         if not emits:
             return
         try:
@@ -2730,6 +2741,7 @@ class PipelineExecutor:
                     pipeline_error = f"Unknown command: {cmd_name}"
                     return self._exit_code(pipeline_status)
 
+                stage_ctx = None
                 try:
                     from SYS.models import PipelineStageContext
 
@@ -2797,10 +2809,18 @@ class PipelineExecutor:
                             except Exception:
                                 normalized_ret = 0
                             if normalized_ret != 0:
-                                pipeline_status = "failed"
-                                pipeline_error = f"Stage '{cmd_name}' failed with exit code {normalized_ret}"
-                                self._keep_failed_stage_emits(ctx, stage_ctx)
-                                return self._exit_code(pipeline_status)
+                                kept = self._stage_emits(stage_ctx, piped_result)
+                                download_stage = str(cmd_name or "") in {"file", "download-file"} and "-download" in [str(token).lower() for token in stage_tokens]
+                                if kept and download_stage and stage_index + 1 < len(stages):
+                                    log(
+                                        f"Stage '{cmd_name}' failed after {len(kept)} downloaded file(s). Continuing so those files can be moved.",
+                                        file=sys.stderr,
+                                    )
+                                else:
+                                    pipeline_status = "failed"
+                                    pipeline_error = f"Stage '{cmd_name}' failed with exit code {normalized_ret}"
+                                    self._keep_failed_stage_emits(ctx, stage_ctx, piped_result)
+                                    return self._exit_code(pipeline_status)
 
                         stop_status, stop_error, stop_exit_code = (
                             self._consume_pipeline_stop(ctx, cmd_name)
@@ -2963,18 +2983,29 @@ class PipelineExecutor:
                                 )
 
                 except Exception as exc:
-                    pipeline_status = "failed"
-                    pipeline_error = f"{cmd_name}: {exc}"
-                    debug(
-                        f"Error in stage {stage_index} ({cmd_name}): {exc}"
-                    )
-                    return self._exit_code(pipeline_status)
+                    kept = self._stage_emits(stage_ctx, piped_result)
+                    download_stage = str(cmd_name or "") in {"file", "download-file"} and "-download" in [str(token).lower() for token in stage_tokens]
+                    if kept and download_stage and stage_index + 1 < len(stages):
+                        piped_result = kept
+                        log(
+                            f"Stage '{cmd_name}' failed after {len(kept)} downloaded file(s). Continuing so those files can be moved.",
+                            file=sys.stderr,
+                        )
+                    else:
+                        pipeline_status = "failed"
+                        pipeline_error = f"{cmd_name}: {exc}"
+                        if stage_ctx is not None:
+                            self._keep_failed_stage_emits(ctx, stage_ctx, piped_result)
+                        debug(
+                            f"Error in stage {stage_index} ({cmd_name}): {exc}"
+                        )
+                        return self._exit_code(pipeline_status)
         except Exception as exc:
             pipeline_status = "failed"
             pipeline_error = f"{type(exc).__name__}: {exc}"
             log(f"[error] {type(exc).__name__}: {exc}", file=sys.stderr)
         finally:
-            if progress_ui is not None:
+            if progress_ui is not None and pipeline_status != "failed":
                 try:
                     progress_ui.complete_all_pipes()
                 except Exception:

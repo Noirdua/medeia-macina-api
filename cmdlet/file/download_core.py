@@ -66,7 +66,12 @@ class Download_File(Cmdlet):
             alias=["dl-file",
                    "download-http"],
             arg=[
-                SharedArgs.URL,
+                CmdletArg(
+                    name="url",
+                    type="string",
+                    description="Download URL. Repeat -url to download more than one.",
+                    variadic=True,
+                ),
                 SharedArgs.PLUGIN,
                 SharedArgs.INSTANCE,
                 SharedArgs.PATH,

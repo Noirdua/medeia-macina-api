@@ -722,6 +722,22 @@ def get_debrid_api_key(config: Dict[str, Any], service: str = "All-debrid") -> O
     return None
 
 
+def _cookiefile_is_usable(path: Path) -> bool:
+    try:
+        if not path.is_file() or path.stat().st_size < 16:
+            return False
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.count("\t") >= 6:
+            return True
+    return False
+
+
 def resolve_cookies_path(
     config: Dict[str, Any], script_dir: Optional[Path] = None
 ) -> Optional[Path]:
@@ -732,7 +748,7 @@ def resolve_cookies_path(
     """
     base_dir = _resolve_app_root(script_dir)
     plugin_file = _resolve_ytdlp_plugin_cookie_path(base_dir)
-    if plugin_file is not None:
+    if plugin_file is not None and _cookiefile_is_usable(plugin_file):
         return plugin_file
     if isinstance(config, dict):
         plugin_block = config.get("plugin")
@@ -742,7 +758,7 @@ def resolve_cookies_path(
             if raw:
                 try:
                     candidate = Path(raw).expanduser()
-                    if candidate.is_file():
+                    if candidate.is_file() and _cookiefile_is_usable(candidate):
                         return candidate
                 except Exception:
                     pass

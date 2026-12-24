@@ -251,6 +251,14 @@ def _download_provider_items(
         return 0
 
 
+def _disk_full_error(exc: BaseException) -> bool:
+    errno = getattr(exc, "errno", None)
+    if errno in {28, 112}:
+        return True
+    text = str(exc or "").lower()
+    return "no space" in text or "not enough space" in text or "disk full" in text
+
+
 def _process_explicit_urls(
     self,
     *,
@@ -362,8 +370,10 @@ def _process_explicit_urls(
                                     )
                                     if plugin_handled:
                                         downloaded_count += plugin_downloaded
-                                        if plugin_exit is not None and plugin_downloaded == 0:
-                                            return downloaded_count, int(plugin_exit)
+                                        if plugin_exit not in (None, 0) and plugin_downloaded == 0:
+                                            failed_urls.append(str(url))
+                                            log(f"Download failed for {url}", file=sys.stderr)
+                                            continue
                                         if plugin_downloaded:
                                             continue
 
@@ -461,8 +471,10 @@ def _process_explicit_urls(
                         )
                         if plugin_handled:
                             downloaded_count += plugin_downloaded
-                            if plugin_exit is not None and plugin_downloaded == 0:
-                                return downloaded_count, int(plugin_exit)
+                            if plugin_exit not in (None, 0) and plugin_downloaded == 0:
+                                failed_urls.append(str(url))
+                                log(f"Download failed for {url}", file=sys.stderr)
+                                continue
                             if plugin_downloaded:
                                 continue
 
@@ -540,6 +552,9 @@ def _process_explicit_urls(
         except Exception as e:
             failed_urls.append(str(url))
             log(f"Download failed for {url}: {e}", file=sys.stderr)
+            if _disk_full_error(e):
+                log("Stopping remaining downloads because the disk is full. Files already downloaded are kept.", file=sys.stderr)
+                break
 
     if failed_urls:
         log(
