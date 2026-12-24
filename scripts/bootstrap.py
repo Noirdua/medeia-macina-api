@@ -970,9 +970,12 @@ def main() -> int:
                             document = parsed
                     except Exception:
                         document = {}
-                document.setdefault("host", "0.0.0.0")
+                document.setdefault("host", "127.0.0.1")
                 document.setdefault("port", 8765)
-                document.setdefault("token", "")
+                if not str(document.get("token") or "").strip():
+                    import secrets
+
+                    document["token"] = secrets.token_urlsafe(32)
                 encoded = json.dumps(document, ensure_ascii=False)
                 if row:
                     conn.execute(
