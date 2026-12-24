@@ -1,0 +1,38 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: medeia-macina-api
+      # Some API tests import plugins that live in the public plugin catalog.
+      - uses: actions/checkout@v4
+        with:
+          repository: Noirdua/Medeia-Macina-Plugin
+          path: Medeia-Macina-Plugin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: medeia-macina-api/pyproject.toml
+      - name: Install API and test dependencies
+        working-directory: medeia-macina-api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[cli]" pytest
+      - name: Copy plugin catalog into plugins/
+        working-directory: medeia-macina-api
+        run: |
+          for d in ../Medeia-Macina-Plugin/*/; do
+            name=$(basename "$d")
+            [ -e "plugins/$name" ] || cp -r "$d" plugins/
+          done
+          ls plugins
+      - name: Run tests
+        working-directory: medeia-macina-api
+        run: python -m pytest -q tests
