@@ -39,6 +39,8 @@ telegram.session
 Log/
 logs/*.log
 logs/*.status.json
+data/jobs_history.json
+data/jobs_history.json.*
 config_backups/
 .plugin-source/
 plugins/*
