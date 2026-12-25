@@ -148,6 +148,8 @@ def _plugin_config_entry(info: Any, config: Dict[str, Any]) -> Optional[Dict[str
     label = name
     helper = ""
     description = str(getattr(info.plugin_class, "PLUGIN_DESCRIPTION", "") or "")
+    # Version of the locally installed plugin (never the catalog/GitHub version).
+    installed_version = str(getattr(info.plugin_class, "PLUGIN_VERSION", "") or "").strip()
     auth_info: Optional[Dict[str, Any]] = None
     try:
         plugin_obj = info.plugin_class(config)
@@ -208,6 +210,7 @@ def _plugin_config_entry(info: Any, config: Dict[str, Any]) -> Optional[Dict[str
             "instances": instances,
             "config_key": str(block_key or ""),
             "auth": auth_info,
+            "version": installed_version,
         }
     values, secret_set = values_from(raw_block)
     return {
@@ -221,6 +224,7 @@ def _plugin_config_entry(info: Any, config: Dict[str, Any]) -> Optional[Dict[str
         "secret_set": secret_set,
         "config_key": str(block_key or ""),
         "auth": auth_info,
+        "version": installed_version,
     }
 
 
