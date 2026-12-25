@@ -383,7 +383,12 @@ def _plugin_install_worker(names: List[str], force: bool) -> None:
     import copy
 
     from SYS.config import load_config
-    from PluginCore.source import available_plugins, install_from_catalog, sync_plugin_source
+    from PluginCore.source import (
+        available_plugins,
+        install_from_catalog,
+        prefetch_plugin_dependencies,
+        sync_plugin_source,
+    )
 
     results: List[Dict[str, Any]] = []
     all_ok = True
@@ -392,6 +397,19 @@ def _plugin_install_worker(names: List[str], force: bool) -> None:
         # Update/install uses the latest remote state.
         root = sync_plugin_source(config, refresh=True)
         _plugin_install_update(phase="Plugin repository synced.")
+        if len(names) > 1:
+            # Batch (e.g. "Update all"): install every missing Python
+            # requirement once instead of running pip for each plugin.
+            try:
+                prefetch_plugin_dependencies(
+                    list(names),
+                    config,
+                    source_root=root,
+                    force=force,
+                    progress=lambda message: _plugin_install_update(phase=str(message)),
+                )
+            except Exception:
+                pass
         for index, name in enumerate(names):
             _plugin_install_update(current=name, phase=f"Installing {name}...", completed=index)
 

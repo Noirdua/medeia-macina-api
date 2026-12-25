@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import importlib
+import importlib.metadata
 import os
 import platform
 import shutil
 import subprocess
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -12,6 +14,141 @@ from typing import Any, Dict, List, Optional, Tuple
 from SYS.hidden_subprocess import hidden_subprocess_kwargs
 from SYS.logger import log
 from SYS.rich_display import stdout_console
+
+
+def windowless_python(python_exe: Any) -> str:
+    """Prefer ``pythonw.exe`` for background Python children on Windows.
+
+    A venv's ``python.exe`` is the ``venvlauncher`` redirector, which starts the
+    real base ``python.exe`` with creation flags 0. When the redirector itself
+    has no console (the API runs under ``pythonw`` after ``run_api.py --start``,
+    and the child is started with CREATE_NO_WINDOW), that base interpreter gets
+    a brand-new *visible* console window that flashes and closes. The venv's
+    ``pythonw.exe`` is the windowed redirector and starts the windowed base
+    ``pythonw.exe``, which never allocates a console. Output is still captured
+    through pipes.
+    """
+    text = str(python_exe)
+    if os.name != "nt":
+        return text
+    # Pure string handling: works regardless of the pathlib flavour.
+    head, tail = os.path.split(text)
+    if tail.lower() == "python.exe":
+        candidate = os.path.join(head, "pythonw.exe") if head else "pythonw.exe"
+        try:
+            if os.path.isfile(candidate):
+                return candidate
+        except Exception:
+            pass
+    return text
+
+
+def _normalize_dist_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", str(name or "")).lower()
+
+
+def requirement_satisfied(requirement: str, site_dir: Optional[Path] = None) -> bool:
+    """Return True when an installed distribution already satisfies ``requirement``.
+
+    Checked in-process with ``importlib.metadata`` so no pip subprocess is
+    spawned. Unknown requirements (URLs, local paths, VCS) return False so pip
+    still handles them.
+    """
+    text = str(requirement or "").strip()
+    if not text or text.startswith(("#", "-")):
+        return False
+    if "://" in text or " @ " in text or text.startswith((".", "/", "\\")):
+        return False
+
+    distributions = None
+    if site_dir is not None:
+        try:
+            distributions = list(importlib.metadata.distributions(path=[str(site_dir)]))
+        except Exception:
+            distributions = None
+
+    def _version(name: str) -> Optional[str]:
+        if distributions is not None:
+            wanted = _normalize_dist_name(name)
+            for dist in distributions:
+                try:
+                    dist_name = str(dist.metadata["Name"] or "")
+                except Exception:
+                    continue
+                if _normalize_dist_name(dist_name) == wanted:
+                    return str(dist.version)
+            return None
+        try:
+            return importlib.metadata.version(name)
+        except Exception:
+            return None
+
+    try:
+        from packaging.requirements import Requirement
+    except Exception:
+        Requirement = None  # type: ignore[assignment]
+
+    if Requirement is None:
+        # Conservative fallback: only bare names without specifiers/markers.
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", text):
+            return False
+        return _version(text) is not None
+    try:
+        req = Requirement(text)
+    except Exception:
+        return False
+    try:
+        if req.marker is not None and not req.marker.evaluate():
+            return True  # does not apply to this environment
+    except Exception:
+        return False
+    installed = _version(req.name)
+    if installed is None:
+        return False
+    if req.specifier:
+        try:
+            if not req.specifier.contains(installed, prereleases=True):
+                return False
+        except Exception:
+            return False
+    for extra in sorted(req.extras or []):
+        try:
+            deps = importlib.metadata.requires(req.name) or []
+        except Exception:
+            return False
+        for dep in deps:
+            try:
+                dep_req = Requirement(dep)
+            except Exception:
+                continue
+            marker = dep_req.marker
+            if marker is None or "extra" not in str(marker):
+                continue
+            try:
+                if not marker.evaluate({"extra": extra}):
+                    continue
+            except Exception:
+                return False
+            if not requirement_satisfied(dep, site_dir):
+                return False
+    return True
+
+
+def missing_requirements(requirements: List[str], site_dir: Optional[Path] = None) -> List[str]:
+    """Requirements not already satisfied, de-duplicated, original order kept."""
+    missing: List[str] = []
+    seen: set = set()
+    for raw in requirements or []:
+        text = str(raw or "").strip()
+        if not text or text.startswith("#"):
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if not requirement_satisfied(text, site_dir):
+            missing.append(text)
+    return missing
 
 
 def _as_bool(value: Any, default: bool = False) -> bool:
@@ -135,7 +272,7 @@ def _venv_site_packages(venv_python: Path) -> Optional[Path]:
 def _ensure_venv_pip(venv_python: Path) -> None:
     try:
         probe = subprocess.run(
-            [str(venv_python), "-m", "pip", "--version"],
+            [windowless_python(venv_python), "-m", "pip", "--version"],
             check=False,
             capture_output=True,
             text=True,
@@ -148,7 +285,7 @@ def _ensure_venv_pip(venv_python: Path) -> None:
         pass
     try:
         subprocess.run(
-            [str(venv_python), "-m", "ensurepip", "--upgrade"],
+            [windowless_python(venv_python), "-m", "ensurepip", "--upgrade"],
             check=False,
             capture_output=True,
             text=True,
@@ -177,13 +314,13 @@ def _install_core_requirements(python_exe: str, site_dir: Optional[Path]) -> Tup
     req_file = _core_requirements_file()
     if req_file is not None:
         cmd = [
-            str(python_exe), "-m", "pip", "install",
+            windowless_python(python_exe), "-m", "pip", "install",
             "--disable-pip-version-check", "--no-cache-dir",
             "-r", str(req_file),
         ]
     else:
         cmd = [
-            str(python_exe), "-m", "pip", "install",
+            windowless_python(python_exe), "-m", "pip", "install",
             "--disable-pip-version-check", "--no-cache-dir",
             "httpx>=0.25.0", "requests>=2.31.0",
         ]
@@ -223,7 +360,7 @@ def _python_has_modules(python_exe: str, modules: Tuple[str, ...]) -> bool:
     check = "; ".join(f"import {module}" for module in modules)
     try:
         proc = subprocess.run(
-            [str(python_exe), "-c", check],
+            [windowless_python(python_exe), "-c", check],
             check=False,
             capture_output=True,
             text=True,
@@ -266,7 +403,7 @@ def _create_workspace_venv(root: Path) -> Optional[Path]:
     try:
         venv_dir.mkdir(parents=True, exist_ok=True)
         proc = subprocess.run(
-            [sys.executable, "-m", "venv", str(venv_dir)],
+            [windowless_python(sys.executable), "-m", "venv", str(venv_dir)],
             check=False,
             capture_output=True,
             text=True,
@@ -332,7 +469,13 @@ def _pip_install(requirements: List[str]) -> Tuple[bool, str]:
     except Exception:
         pass
     python_exe, site_dir = _plugin_pip_python()
-    cmd = [python_exe, "-m", "pip", "install", "--upgrade", *requirements]
+    # Don't spawn pip (a venv python redirector plus its children) when every
+    # requested requirement is already installed and satisfies its specifier.
+    pending = missing_requirements(list(requirements))
+    if not pending:
+        _make_site_packages_visible(site_dir)
+        return True, "Already satisfied: " + ", ".join(requirements)
+    cmd = [windowless_python(python_exe), "-m", "pip", "install", "--upgrade", *pending]
     try:
         proc = subprocess.run(
             cmd,

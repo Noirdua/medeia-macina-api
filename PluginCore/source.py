@@ -516,13 +516,71 @@ def _run_playwright_browser_install() -> subprocess.CompletedProcess:
         try:
             from SYS.optional_deps import plugin_dependency_python
 
-            python_exe = plugin_dependency_python()
+            from SYS.optional_deps import windowless_python
+
+            python_exe = windowless_python(plugin_dependency_python())
         except Exception:
             python_exe = sys.executable
         return subprocess.run(
             [python_exe, "-m", "playwright", "install", "chromium"],
             **kwargs,
         )
+
+
+def prefetch_plugin_dependencies(
+    names: Sequence[str],
+    config: Optional[Dict[str, Any]] = None,
+    *,
+    source_root: Optional[Path] = None,
+    force: bool = False,
+    progress: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
+    """Install missing Python requirements for a batch of plugins in one pip call.
+
+    Used by multi-plugin installs/updates ("Update all"). Requirements of every
+    plugin that will actually be copied are collected and de-duplicated, already
+    satisfied ones are dropped in-process, and the rest are installed with a
+    single ``pip`` subprocess instead of one per plugin. The per-plugin
+    ``install_plugin_dependencies`` afterwards then finds everything satisfied
+    and spawns nothing.
+    """
+    try:
+        root = source_root if source_root is not None else sync_plugin_source(config)
+        catalog = {name.lower(): path for name, path in list_catalog_plugins(root)}
+    except Exception as exc:
+        return {"ok": False, "detail": str(exc), "requirements": []}
+    dest_root = install_plugins_dir()
+    collected: List[str] = []
+    for raw in names:
+        name = str(raw or "").strip()
+        if not name:
+            continue
+        src = catalog.get(name.lower())
+        if src is None:
+            continue
+        sibling = _local_dlc_plugin_dir(src.name if src.is_dir() else Path(src).stem)
+        if sibling is not None and _plugin_fingerprint(sibling) != _plugin_fingerprint(src):
+            src = sibling
+        dest = dest_root / src.name
+        existed = dest.exists()
+        same = existed and not force and not _plugins_differ(src, dest)
+        if same:
+            continue
+        collected.extend(read_plugin_requires(src))
+    if not collected:
+        return {"ok": True, "detail": "", "requirements": []}
+    from SYS.optional_deps import _pip_install, missing_requirements
+
+    missing = missing_requirements(collected)
+    if not missing:
+        return {"ok": True, "detail": "", "requirements": []}
+    if progress is not None:
+        try:
+            progress("Installing Python requirements: " + ", ".join(missing))
+        except Exception:
+            pass
+    ok, detail = _pip_install(missing)
+    return {"ok": ok, "detail": detail, "requirements": missing}
 
 
 def install_plugin_dependencies(
