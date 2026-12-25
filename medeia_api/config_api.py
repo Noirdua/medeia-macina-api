@@ -356,7 +356,10 @@ def available_plugin_catalog(body: Optional[Dict[str, Any]] = None) -> Dict[str,
     config = load_config()
     _apply_plugin_source_fields(config, body)
     config = load_config()
-    rows = available_plugins(config)
+    # Explicit "Load plugins" (refresh=true) always contacts the remote; other
+    # catalog reads reuse a sync from the last minute.
+    refresh = str(body.get("refresh", "")).strip().lower() in {"1", "true", "yes", "on"} or body.get("refresh") is True
+    rows = available_plugins(config, refresh=refresh)
     result = plugin_source_info()
     result["plugins"] = rows
     return result
@@ -386,7 +389,8 @@ def _plugin_install_worker(names: List[str], force: bool) -> None:
     all_ok = True
     try:
         config = load_config()
-        root = sync_plugin_source(config)
+        # Update/install uses the latest remote state.
+        root = sync_plugin_source(config, refresh=True)
         _plugin_install_update(phase="Plugin repository synced.")
         for index, name in enumerate(names):
             _plugin_install_update(current=name, phase=f"Installing {name}...", completed=index)
@@ -429,7 +433,8 @@ def _plugin_install_worker(names: List[str], force: bool) -> None:
                 phase=f"Finished {name}.",
             )
         try:
-            available = available_plugins(config)
+            # Reuse the copy synced at the start of this job (no second git fetch).
+            available = available_plugins(config, source_root=root)
         except Exception:
             available = []
         try:
