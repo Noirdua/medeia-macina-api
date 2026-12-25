@@ -5,6 +5,8 @@ import hashlib
 import os
 import sys
 import shutil
+import threading
+import time
 import stat
 import subprocess
 from pathlib import Path
@@ -90,14 +92,34 @@ def _git() -> str:
     return git
 
 
+# Network git calls (pull/fetch/clone) must never hang the plugin catalog forever
+# (offline machine, captive portal, credential prompt). Seconds.
+GIT_NETWORK_TIMEOUT = 20.0
+_GIT_NETWORK_COMMANDS = {"pull", "fetch", "clone", "ls-remote"}
+
+
 def _run_git(args: Sequence[str], *, cwd: Optional[Path] = None) -> str:
-    completed = subprocess.run(
-        [_git(), *[str(part) for part in args]],
-        cwd=str(cwd) if cwd is not None else None,
-        capture_output=True,
-        text=True,
-        **hidden_subprocess_kwargs(),
-    )
+    timeout = None
+    if args and str(args[0]) in _GIT_NETWORK_COMMANDS:
+        timeout = GIT_NETWORK_TIMEOUT
+    env = dict(os.environ)
+    # Never block waiting for interactive credentials / host-key prompts.
+    env.setdefault("GIT_TERMINAL_PROMPT", "0")
+    env.setdefault("GCM_INTERACTIVE", "never")
+    try:
+        completed = subprocess.run(
+            [_git(), *[str(part) for part in args]],
+            cwd=str(cwd) if cwd is not None else None,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=env,
+            **hidden_subprocess_kwargs(),
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"git {' '.join(str(a) for a in args)} timed out after {int(timeout or 0)}s"
+        ) from exc
     if completed.returncode != 0:
         detail = str(completed.stderr or completed.stdout or "").strip()
         raise RuntimeError(detail or f"git {' '.join(str(a) for a in args)} failed")
@@ -192,7 +214,49 @@ def _clone_source(url: str, dest: Path, branch: str) -> None:
             ) from exc
 
 
-def sync_plugin_source(config: Optional[Dict[str, Any]] = None) -> Path:
+# Reuse a recently synced plugin source instead of hitting the network again.
+PLUGIN_SOURCE_SYNC_TTL = 60.0
+_SYNC_STATE_LOCK = threading.Lock()
+_SYNC_STATE: Dict[str, Any] = {"key": None, "root": None, "at": 0.0}
+
+
+def invalidate_plugin_source_sync() -> None:
+    with _SYNC_STATE_LOCK:
+        _SYNC_STATE.update({"key": None, "root": None, "at": 0.0})
+
+
+def sync_plugin_source(
+    config: Optional[Dict[str, Any]] = None,
+    *,
+    refresh: bool = False,
+    max_age: Optional[float] = None,
+) -> Path:
+    """Sync the plugin source repository and return its root.
+
+    ``refresh=True`` always contacts the remote (explicit "Load plugins").
+    Otherwise a sync younger than ``max_age`` seconds (default
+    ``PLUGIN_SOURCE_SYNC_TTL``) for the same source/branch is reused, so
+    repeated catalog reads don't each run ``git pull`` / ``git fetch``.
+    """
+    key = (str(plugin_source_url(config) or ""), str(plugin_source_branch(config) or ""))
+    ttl = PLUGIN_SOURCE_SYNC_TTL if max_age is None else float(max_age)
+    if not refresh and ttl > 0:
+        with _SYNC_STATE_LOCK:
+            root = _SYNC_STATE.get("root")
+            if (
+                _SYNC_STATE.get("key") == key
+                and isinstance(root, Path)
+                and root.exists()
+                and (time.monotonic() - float(_SYNC_STATE.get("at") or 0.0)) < ttl
+            ):
+                return root
+    root = _sync_plugin_source_uncached(config)
+    with _SYNC_STATE_LOCK:
+        _SYNC_STATE.update({"key": key, "root": root, "at": time.monotonic()})
+    return root
+
+
+def _sync_plugin_source_uncached(config: Optional[Dict[str, Any]] = None) -> Path:
     url = plugin_source_url(config)
     if not str(url or "").strip():
         raise RuntimeError(
@@ -220,8 +284,16 @@ def sync_plugin_source(config: Optional[Dict[str, Any]] = None) -> Path:
         try:
             _reset_cache_to_origin(cache, branch)
             return cache
-        except Exception:
-            pass
+        except Exception as exc:
+            # Offline / slow network: keep using the last synced copy instead of
+            # deleting it and re-cloning (which fails too and leaves no catalog).
+            try:
+                from SYS.logger import debug
+
+                debug(f"plugin source fetch skipped, using cached copy: {exc}")
+            except Exception:
+                pass
+            return cache
     _clone_source(url, cache, branch)
     return cache
 
@@ -525,29 +597,68 @@ def list_catalog_plugins(source_root: Path) -> List[Tuple[str, Path]]:
     return entries
 
 
+_FINGERPRINT_SKIP_PARTS = {"__pycache__", ".git", ".pytest_cache", "watch_later", "shadercache"}
+_FINGERPRINT_SKIP_SUFFIX = {
+    ".pyc", ".pyo", ".pyd", ".dll", ".so", ".dylib", ".exe", ".log", ".session",
+}
+# Files _copy_plugin preserves across updates (user/runtime state).
+_PLUGIN_PRESERVED_NAMES = {
+    "medeia-store-cache.json",
+    "medeia-selected-store.json",
+    "medeia-vo-mode.json",
+    "medeia-last-page-url.json",
+    "cookies.txt",
+    "splash.png",
+}
+# Extensions that belong to plugin source code/assets. A dest-only file with one
+# of these (and not ignored) means the source deleted it -> update.
+_PLUGIN_SOURCE_SUFFIXES = {
+    ".py", ".pyi", ".lua", ".conf", ".json", ".js", ".mjs", ".cjs", ".css", ".html",
+    ".md", ".txt", ".yml", ".yaml", ".toml", ".ini", ".cmd", ".ps1", ".sh", ".xml",
+    ".svg", ".ttf", ".otf", ".pfb", ".bcmap", ".png", ".glsl", ".hook",
+}
+_PLUGIN_TEXT_SUFFIXES = {
+    ".py", ".pyi", ".lua", ".conf", ".json", ".js", ".mjs", ".cjs", ".css", ".html",
+    ".md", ".txt", ".yml", ".yaml", ".toml", ".ini", ".cmd", ".ps1", ".sh", ".xml",
+    ".svg", ".glsl",
+}
+
+
+def _is_preserved_plugin_file(name: str) -> bool:
+    lower = name.lower()
+    if lower in _PLUGIN_PRESERVED_NAMES:
+        return True
+    if lower.endswith(".session"):
+        return True
+    return "cookie" in lower and lower.endswith((".txt", ".cookies"))
+
+
+def _fingerprint_skip(rel: Path) -> bool:
+    if any(part in _FINGERPRINT_SKIP_PARTS for part in rel.parts):
+        return True
+    if _is_preserved_plugin_file(rel.name):
+        return True
+    return rel.suffix.lower() in _FINGERPRINT_SKIP_SUFFIX - {".session"}
+
+
+def _fingerprint_bytes(path: Path) -> bytes:
+    data = path.read_bytes()
+    # Ignore CRLF/LF differences (e.g. git autocrlf checkouts on Windows).
+    if path.suffix.lower() in _PLUGIN_TEXT_SUFFIXES and b"\r\n" in data:
+        data = data.replace(b"\r\n", b"\n")
+    return data
+
+
 def _plugin_fingerprint(path: Path) -> str:
     digest = hashlib.sha256()
     if path.is_file():
         files = [path]
         root = path.parent
     elif path.is_dir():
-        skip_parts = {"__pycache__", ".git", "watch_later", "shadercache"}
-        skip_suffix = {".pyc", ".pyo", ".pyd", ".dll", ".so", ".exe"}
-        skip_names = {
-            "medeia-store-cache.json",
-            "medeia-selected-store.json",
-            "medeia-vo-mode.json",
-            "medeia-last-page-url.json",
-            "cookies.txt",
-            "splash.png",
-        }
         files = sorted(
             child
             for child in path.rglob("*")
-            if child.is_file()
-            and child.name not in skip_names
-            and child.suffix.lower() not in skip_suffix
-            and not any(part in skip_parts for part in child.parts)
+            if child.is_file() and not _fingerprint_skip(child.relative_to(path))
         )
         root = path
     else:
@@ -556,10 +667,62 @@ def _plugin_fingerprint(path: Path) -> str:
         try:
             rel = file_path.relative_to(root).as_posix().encode("utf-8")
             digest.update(rel)
-            digest.update(file_path.read_bytes())
+            digest.update(_fingerprint_bytes(file_path))
         except Exception:
             continue
     return digest.hexdigest()[:12]
+
+
+def _plugins_differ(src: Path, dest: Path) -> bool:
+    """Return True when the installed copy ``dest`` is out of date vs catalog ``src``.
+
+    Driven by the catalog: every non-ignored file in ``src`` must exist in
+    ``dest`` with identical content. Files that exist only in ``dest`` count
+    only when they look like plugin source files (tracked extensions), so
+    user/runtime files that plugins create after install (downloaded binaries
+    such as mpv.exe / yt-dlp, caches, logs, cookies, watch_later, ...) never
+    cause a false "update available" and are never hashed.
+    """
+    if src.is_file() or dest.is_file():
+        if not (src.is_file() and dest.is_file()):
+            return True
+        try:
+            return _fingerprint_bytes(src) != _fingerprint_bytes(dest)
+        except Exception:
+            return _plugin_fingerprint(src) != _plugin_fingerprint(dest)
+    if not src.is_dir() or not dest.is_dir():
+        return True
+    src_files: Dict[str, Path] = {}
+    for child in src.rglob("*"):
+        if not child.is_file():
+            continue
+        rel = child.relative_to(src)
+        if _fingerprint_skip(rel):
+            continue
+        src_files[rel.as_posix()] = child
+    for rel_text, src_file in src_files.items():
+        dest_file = dest / rel_text
+        if not dest_file.is_file():
+            return True
+        try:
+            if src_file.stat().st_size != dest_file.stat().st_size:
+                # Sizes can differ only by CRLF; fall through to content compare
+                # for text files.
+                if src_file.suffix.lower() not in _PLUGIN_TEXT_SUFFIXES:
+                    return True
+            if _fingerprint_bytes(src_file) != _fingerprint_bytes(dest_file):
+                return True
+        except Exception:
+            return True
+    for child in dest.rglob("*"):
+        if not child.is_file():
+            continue
+        rel = child.relative_to(dest)
+        if rel.as_posix() in src_files or _fingerprint_skip(rel):
+            continue
+        if child.suffix.lower() in _PLUGIN_SOURCE_SUFFIXES:
+            return True
+    return False
 
 
 def _copy_plugin(src: Path, dest: Path) -> None:
@@ -707,7 +870,7 @@ def install_local_plugin_folder(
     existed = dest.exists()
     src_fp = _plugin_fingerprint(src)
     dest_fp = _plugin_fingerprint(dest) if existed else ""
-    same = existed and not force and src_fp == dest_fp
+    same = existed and not force and not _plugins_differ(src, dest)
     try:
         deps: Dict[str, Any] = {"ok": True, "detail": ""}
         if not same:
@@ -801,7 +964,7 @@ def install_from_catalog(
         existed = dest.exists()
         src_fp = _plugin_fingerprint(src)
         dest_fp = _plugin_fingerprint(dest) if existed else ""
-        same = existed and not force and src_fp == dest_fp
+        same = existed and not force and not _plugins_differ(src, dest)
         try:
             deps: Dict[str, Any] = {"ok": True, "detail": ""}
             if not same:
@@ -853,10 +1016,20 @@ def install_from_catalog(
     return results
 
 
-def available_plugins(config: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+def available_plugins(
+    config: Optional[Dict[str, Any]] = None,
+    *,
+    source_root: Optional[Path] = None,
+    refresh: bool = False,
+) -> List[Dict[str, Any]]:
     from PluginCore.lifecycle import installed_plugin_keys
 
-    root = sync_plugin_source(config)
+    if source_root is not None:
+        root = source_root
+    elif refresh:
+        root = sync_plugin_source(config, refresh=True)
+    else:
+        root = sync_plugin_source(config)
     installed = installed_plugin_keys()
     dest_root = install_plugins_dir()
     rows: List[Dict[str, Any]] = []
@@ -867,17 +1040,22 @@ def available_plugins(config: Optional[Dict[str, Any]] = None) -> List[Dict[str,
         available_version = str(meta.get("version") or "")
         installed_version = ""
         update_available = False
+        update_reason = ""
         if is_installed:
             dest = _installed_plugin_path(dest_root, name, path)
             if dest is not None and dest.exists():
                 installed_version = str(read_plugin_metadata(dest).get("version") or "")
                 try:
-                    differs = _plugin_fingerprint(path) != _plugin_fingerprint(dest)
+                    differs = _plugins_differ(path, dest)
                 except Exception:
                     differs = False
             else:
                 differs = True
             update_available = installed_version != available_version or differs
+            if installed_version != available_version:
+                update_reason = "version"
+            elif differs:
+                update_reason = "files"
         rows.append(
             {
                 "name": name,
@@ -888,6 +1066,7 @@ def available_plugins(config: Optional[Dict[str, Any]] = None) -> List[Dict[str,
                 "available_version": available_version,
                 "installed_version": installed_version,
                 "update_available": bool(is_installed and update_available),
+                "update_reason": update_reason if is_installed and update_available else "",
                 "author": meta.get("author") or "",
                 "description": meta.get("description") or "",
             }
