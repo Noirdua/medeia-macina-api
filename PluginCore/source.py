@@ -858,10 +858,26 @@ def available_plugins(config: Optional[Dict[str, Any]] = None) -> List[Dict[str,
 
     root = sync_plugin_source(config)
     installed = installed_plugin_keys()
+    dest_root = install_plugins_dir()
     rows: List[Dict[str, Any]] = []
     for name, path in list_catalog_plugins(root):
         kind = "package" if path.is_dir() else "module"
         meta = read_plugin_metadata(path)
+        is_installed = name.lower() in installed
+        available_version = str(meta.get("version") or "")
+        installed_version = ""
+        update_available = False
+        if is_installed:
+            dest = _installed_plugin_path(dest_root, name, path)
+            if dest is not None and dest.exists():
+                installed_version = str(read_plugin_metadata(dest).get("version") or "")
+                try:
+                    differs = _plugin_fingerprint(path) != _plugin_fingerprint(dest)
+                except Exception:
+                    differs = False
+            else:
+                differs = True
+            update_available = installed_version != available_version or differs
         rows.append(
             {
                 "name": name,
@@ -869,8 +885,36 @@ def available_plugins(config: Optional[Dict[str, Any]] = None) -> List[Dict[str,
                 "installed": name.lower() in installed,
                 "path": str(path),
                 "version": meta.get("version") or "",
+                "available_version": available_version,
+                "installed_version": installed_version,
+                "update_available": bool(is_installed and update_available),
                 "author": meta.get("author") or "",
                 "description": meta.get("description") or "",
             }
         )
     return rows
+
+
+def _installed_plugin_path(dest_root: Path, name: str, catalog_path: Path) -> Optional[Path]:
+    """Locate the locally installed copy of a catalog plugin (package dir or module file)."""
+    candidates: List[Path] = []
+    if catalog_path.is_dir():
+        candidates.append(dest_root / catalog_path.name)
+        candidates.append(dest_root / f"{name}.py")
+    else:
+        candidates.append(dest_root / catalog_path.name)
+        candidates.append(dest_root / name)
+    candidates.append(dest_root / name)
+    candidates.append(dest_root / f"{name}.py")
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    # Case-insensitive fallback (Windows installs are case-insensitive).
+    try:
+        wanted = {name.lower(), f"{name.lower()}.py"}
+        for child in dest_root.iterdir():
+            if child.name.lower() in wanted:
+                return child
+    except Exception:
+        pass
+    return None
