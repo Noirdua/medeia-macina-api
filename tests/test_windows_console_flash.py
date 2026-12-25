@@ -96,6 +96,8 @@ def test_pip_install_skipped_when_requirements_satisfied(monkeypatch):
         raise AssertionError("pip should not be spawned")
 
     monkeypatch.setattr(optional_deps.subprocess, "run", fake_run)
+    monkeypatch.setattr(optional_deps, "ensure_core_runtime_requirements", lambda *a, **k: (True, ""))
+    monkeypatch.setattr(optional_deps, "_plugin_pip_python", lambda: ("python", None))
     ok, detail = optional_deps._pip_install(["pytest>=1.0", "httpx>=0.25.0"])
     assert ok
     assert "Already satisfied" in detail
@@ -116,6 +118,7 @@ def test_pip_install_runs_only_for_missing_requirements(monkeypatch):
 
     monkeypatch.setattr(optional_deps.subprocess, "run", fake_run)
     monkeypatch.setattr(optional_deps, "ensure_core_runtime_requirements", lambda *a, **k: (True, ""))
+    monkeypatch.setattr(optional_deps, "_plugin_pip_python", lambda: ("python", None))
     ok, _detail = optional_deps._pip_install(["pytest>=1.0", "medeia-definitely-not-installed-xyz>=1"])
     assert ok
     assert len(spawned) == 1
