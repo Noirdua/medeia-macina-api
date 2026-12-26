@@ -3431,9 +3431,12 @@ def _dispatch_plugin_http_route(
         return 404, {"ok": False, "error": "Unknown plugin."}
     from SYS.config import load_config
     from PluginCore.registry import get_plugin
-    plugin = get_plugin(plugin_name, load_config())
+    config = load_config()
+    plugin = get_plugin(plugin_name, config)
     if plugin is None:
-        return 404, {"ok": False, "error": f"Unknown plugin: {plugin_name}"}
+        from .config_api import plugin_unavailable_error
+
+        return 404, {"ok": False, "error": plugin_unavailable_error(plugin_name, config)}
     handler = getattr(plugin, "handle_http_route", None)
     if not callable(handler):
         return 404, {"ok": False, "error": f"Plugin {plugin_name!r} has no HTTP routes."}
