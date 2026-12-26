@@ -667,6 +667,9 @@ _PLUGIN_PRESERVED_NAMES = {
     "medeia-last-page-url.json",
     "cookies.txt",
     "splash.png",
+    # Encrypted plugin credentials (SYS/plugin_secrets.py). Deleting this on
+    # update drops API keys, e.g. Hydrus then silently returns no results.
+    "secrets.json",
 }
 # Extensions that belong to plugin source code/assets. A dest-only file with one
 # of these (and not ignored) means the source deleted it -> update.
@@ -785,22 +788,10 @@ def _plugins_differ(src: Path, dest: Path) -> bool:
 
 def _copy_plugin(src: Path, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    keep_names = {
-        "medeia-store-cache.json",
-        "medeia-selected-store.json",
-        "medeia-vo-mode.json",
-        "medeia-last-page-url.json",
-        "cookies.txt",
-        "splash.png",
-    }
     kept: List[Tuple[Path, bytes]] = []
     if dest.is_dir():
         for child in dest.rglob("*"):
-            if child.is_file() and (
-                child.name in keep_names
-                or child.suffix.lower() == ".session"
-                or ("cookie" in child.name.lower() and child.suffix.lower() in {".txt", ".cookies"})
-            ):
+            if child.is_file() and _is_preserved_plugin_file(child.name):
                 try:
                     kept.append((child.relative_to(dest), child.read_bytes()))
                 except Exception:
