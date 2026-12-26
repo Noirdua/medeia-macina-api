@@ -878,6 +878,57 @@ def plugin_tools_catalog(config: Optional[Dict[str, Any]] = None) -> Dict[str, A
     return {"ok": True, "tools": tools}
 
 
+def plugin_unavailable_error(plugin_name: str, config: Optional[Dict[str, Any]] = None) -> str:
+    """Explain why ``get_plugin(plugin_name)`` returned ``None``.
+
+    ``get_plugin`` returns ``None`` both for plugins that are not installed and
+    for installed plugins that fail ``validate()`` (for example a missing API
+    key in ``plugins/<name>/secrets.json``). Only the former is an unknown
+    plugin; the latter gets an actionable "not configured" message.
+    """
+    from PluginCore.registry import REGISTRY
+
+    name = str(plugin_name or "").strip()
+    try:
+        info = REGISTRY.get(name)
+    except Exception:
+        info = None
+    if info is None:
+        return f"Unknown plugin: {name}"
+    label = str(getattr(info, "canonical_name", "") or name)
+    plugin_class = info.plugin_class
+    try:
+        missing_depends = [str(item) for item in (plugin_class.missing_plugin_depends() or []) if str(item)]
+    except Exception:
+        missing_depends = []
+    if missing_depends:
+        needed = ", ".join(missing_depends)
+        return (
+            f"Plugin '{label}' is installed but unavailable because it requires {needed}. "
+            f"Install the missing dependency and try again."
+        )
+    missing: List[str] = []
+    try:
+        plugin_obj = plugin_class(config if isinstance(config, dict) else {})
+        missing = [
+            str(field.get("key") or "").strip()
+            for field in (plugin_obj.missing_required_config() or [])
+            if isinstance(field, dict) and str(field.get("key") or "").strip()
+        ]
+    except Exception:
+        missing = []
+    if missing:
+        noun = "setting" if len(missing) == 1 else "settings"
+        return (
+            f"Plugin '{label}' is not configured (missing required {noun}: {', '.join(missing)}). "
+            "Configure it in Plugin Settings."
+        )
+    return (
+        f"Plugin '{label}' is installed but not configured. "
+        "Check its settings/API key in Plugin Settings."
+    )
+
+
 def run_plugin_tool(body: Dict[str, Any]) -> Dict[str, Any]:
     from PluginCore.registry import get_plugin
     from SYS.config import load_config
@@ -890,7 +941,7 @@ def run_plugin_tool(body: Dict[str, Any]) -> Dict[str, Any]:
     config = load_config()
     plugin = get_plugin(plugin_name, config)
     if plugin is None:
-        raise ValueError(f"Unknown plugin: {plugin_name}")
+        raise ValueError(plugin_unavailable_error(plugin_name, config))
     runner = getattr(plugin, "run_tool", None)
     if not callable(runner):
         raise ValueError(f"{plugin_name} does not provide tools.")
@@ -914,7 +965,7 @@ def upload_target_fields(plugin_name: str, instance_name: str = "") -> Dict[str,
     config = load_config()
     plugin = get_plugin(name, config)
     if plugin is None:
-        raise ValueError(f"Unknown plugin: {name}")
+        raise ValueError(plugin_unavailable_error(name, config))
     specs = getattr(plugin, "UPLOAD_TARGET_FIELDS", ()) or ()
     fields: List[Dict[str, Any]] = []
     for raw in specs:
