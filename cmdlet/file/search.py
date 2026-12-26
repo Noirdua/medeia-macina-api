@@ -211,6 +211,28 @@ def _summarize_worker_results(results: Sequence[Dict[str, Any]], preview_limit: 
     return "\n".join(lines)
 
 
+def _record_search_failure(message: str) -> None:
+    """Record a search failure reason so the API can return it instead of a generic exit code."""
+    text = str(message or "").strip()
+    if not text:
+        return
+    try:
+        from SYS import pipeline as ctx_mod
+
+        request_stop = getattr(ctx_mod, "request_pipeline_stop", None)
+        if callable(request_stop):
+            request_stop(reason=text, exit_code=1)
+            return
+    except Exception:
+        pass
+    try:
+        from SYS.pipeline_state import request_pipeline_stop
+
+        request_pipeline_stop(reason=text, exit_code=1)
+    except Exception:
+        pass
+
+
 class search_file(Cmdlet):
     """Class-based search-file cmdlet for searching backends and plugins."""
 
@@ -444,6 +466,8 @@ class search_file(Cmdlet):
         config: Dict[str, Any],
         system_predicates: Optional[List[SystemPredicate]] = None,
     ) -> int:
+        want_all = any(str(arg).strip().lower() in {"-all", "--all"} for arg in (args_list or []))
+
         if not plugin_names or not query:
             from SYS import pipeline as ctx_mod
             progress = None
@@ -523,6 +547,7 @@ class search_file(Cmdlet):
 
             total_results = 0
             errors: List[str] = []
+            error_messages: List[str] = []
 
             for pname, provider in valid_plugins:
                 try:
@@ -615,6 +640,17 @@ class search_file(Cmdlet):
                 except Exception as exc:
                     log(f"Error searching plugin '{pname}': {exc}", file=sys.stderr)
                     errors.append(pname)
+                    error_messages.append(str(exc) or pname)
+
+            if not results_list and error_messages and len(errors) >= len(valid_plugins):
+                for message in error_messages:
+                    log(message, file=sys.stderr)
+                _record_search_failure("; ".join(dict.fromkeys(error_messages)))
+                try:
+                    update_worker(worker_id, status="error")
+                except Exception:
+                    pass
+                return 1
 
             if not results_list:
                 log(f"No results found for query: {query}", file=sys.stderr)
@@ -716,6 +752,22 @@ class search_file(Cmdlet):
             available = [n for n, a in providers_map.items() if a]
             if available:
                 show_available_plugins_panel(available)
+            if str(plugin_name or "").strip().lower() in {"hydrusnetwork", "hydrus"}:
+                hydrus_provider = provider
+                if hydrus_provider is None:
+                    try:
+                        info = REGISTRY.get("hydrusnetwork")
+                        hydrus_provider = info.plugin_class(config) if info is not None else None
+                    except Exception:
+                        hydrus_provider = None
+                try:
+                    configured = hydrus_provider._configured_store_names() if hydrus_provider is not None else None
+                except Exception:
+                    configured = None
+                if configured == []:
+                    _record_search_failure(
+                        "No Hydrus Network instances are configured. Add one in Plugin Settings."
+                    )
             return 1
 
         worker_id = str(uuid.uuid4())
@@ -869,6 +921,7 @@ class search_file(Cmdlet):
 
         except Exception as exc:
             log(f"Error searching plugin '{plugin_name}': {exc}", file=sys.stderr)
+            _record_search_failure(str(exc) or f"Error searching plugin '{plugin_name}'")
             import traceback
 
             debug(traceback.format_exc())
