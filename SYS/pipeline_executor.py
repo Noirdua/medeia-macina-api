@@ -2819,6 +2819,29 @@ class PipelineExecutor:
                                 else:
                                     pipeline_status = "failed"
                                     pipeline_error = f"Stage '{cmd_name}' failed with exit code {normalized_ret}"
+                                    # A stage may record the real failure reason (e.g. a plugin
+                                    # search error) via request_pipeline_stop before returning.
+                                    try:
+                                        pending_stop = (
+                                            ctx.get_pipeline_stop()
+                                            if hasattr(ctx, "get_pipeline_stop")
+                                            else None
+                                        )
+                                    except Exception:
+                                        pending_stop = None
+                                    if isinstance(pending_stop, dict):
+                                        stop_reason = str(pending_stop.get("reason") or "").strip()
+                                        try:
+                                            stop_code = int(pending_stop.get("exit_code") or 0)
+                                        except Exception:
+                                            stop_code = 0
+                                        if stop_reason and stop_code:
+                                            pipeline_error = stop_reason
+                                        try:
+                                            if hasattr(ctx, "clear_pipeline_stop"):
+                                                ctx.clear_pipeline_stop()
+                                        except Exception:
+                                            pass
                                     self._keep_failed_stage_emits(ctx, stage_ctx, piped_result)
                                     return self._exit_code(pipeline_status)
 
