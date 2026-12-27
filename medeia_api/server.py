@@ -850,8 +850,6 @@ def _table_payload() -> Dict[str, Any]:
             pass
         row_plugins.append(row_plugin)
         row_sources.append({"plugin": row_plugin, "instance": row_instance})
-        if len(rows) >= 100:
-            break
     public = []
     for action in actions:
         public.append({
