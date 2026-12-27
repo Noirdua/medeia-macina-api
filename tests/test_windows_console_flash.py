@@ -147,7 +147,6 @@ def test_prefetch_batches_and_deduplicates_missing_requirements(monkeypatch, tmp
     _make_plugin(catalog, "gamma", "pytest>=1\n")
 
     monkeypatch.setattr(source, "install_plugins_dir", lambda: installed)
-    monkeypatch.setattr(source, "_local_dlc_plugin_dir", lambda name: None)
 
     pip_calls: List[List[str]] = []
 
@@ -173,7 +172,6 @@ def test_prefetch_spawns_nothing_when_all_satisfied(monkeypatch, tmp_path):
     installed.mkdir()
     _make_plugin(catalog, "gamma", "pytest>=1\nhttpx\n")
     monkeypatch.setattr(source, "install_plugins_dir", lambda: installed)
-    monkeypatch.setattr(source, "_local_dlc_plugin_dir", lambda name: None)
 
     def fake_pip(reqs):
         raise AssertionError("pip should not run")

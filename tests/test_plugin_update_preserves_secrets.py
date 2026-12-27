@@ -30,7 +30,6 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Dict[str, Path]:
     installed.mkdir()
     monkeypatch.setattr(source, "sync_plugin_source", lambda config=None: catalog)
     monkeypatch.setattr(source, "install_plugins_dir", lambda: installed)
-    monkeypatch.setattr(source, "_local_dlc_plugin_dir", lambda name: None)
     monkeypatch.setattr(source, "install_plugin_dependencies", lambda dest, progress=None: {"ok": True, "detail": ""})
     monkeypatch.setattr(source, "refresh_local_plugin", lambda name: True, raising=False)
     return {"catalog": catalog, "installed": installed}
