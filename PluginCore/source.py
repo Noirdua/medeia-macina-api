@@ -558,9 +558,6 @@ def prefetch_plugin_dependencies(
         src = catalog.get(name.lower())
         if src is None:
             continue
-        sibling = _local_dlc_plugin_dir(src.name if src.is_dir() else Path(src).stem)
-        if sibling is not None and _plugin_fingerprint(sibling) != _plugin_fingerprint(src):
-            src = sibling
         dest = dest_root / src.name
         existed = dest.exists()
         same = existed and not force and not _plugins_differ(src, dest)
@@ -819,18 +816,6 @@ def _copy_plugin(src: Path, dest: Path) -> None:
             pass
 
 
-def _local_dlc_plugin_dir(plugin_name: str) -> Optional[Path]:
-    try:
-        from PluginCore.registry import _repo_root
-
-        sibling = _repo_root().parent / "Medeia-Macina-Plugin" / str(plugin_name or "").strip()
-    except Exception:
-        return None
-    if sibling.exists() and (sibling.is_dir() or sibling.is_file()):
-        return sibling
-    return None
-
-
 def _local_source_differs_hint(plugin_name: str, dest_fp: str) -> str:
     try:
         from PluginCore.registry import _repo_root
@@ -996,11 +981,6 @@ def install_from_catalog(
         emit(f"Preparing {name}...")
         src = catalog.get(name.lower())
         from_label = source_label
-        if src is not None:
-            sibling = _local_dlc_plugin_dir(src.name if src.is_dir() else Path(src).stem)
-            if sibling is not None and _plugin_fingerprint(sibling) != _plugin_fingerprint(src):
-                src = sibling
-                from_label = str(sibling.parent)
         if src is None:
             results.append(
                 {

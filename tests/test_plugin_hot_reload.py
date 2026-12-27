@@ -89,7 +89,6 @@ def test_catalog_update_and_update_all_reload_submodules(installed_demo: Path, t
     catalog = tmp_path / "catalog"
     _write_multi_file_plugin(catalog / "hotreloaddemo", "1.0.2", "catalog-helper")
     monkeypatch.setattr(source, "install_plugins_dir", lambda: installed_demo.parent)
-    monkeypatch.setattr(source, "_local_dlc_plugin_dir", lambda name: None)
     monkeypatch.setattr(source, "sync_plugin_source", lambda config=None, refresh=False: catalog)
     monkeypatch.setattr(
         source,
