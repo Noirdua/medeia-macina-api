@@ -926,6 +926,14 @@ def install_local_plugin_folder(
             _copy_plugin(src, dest)
             refresh_local_plugin(dest.name)
             deps = install_plugin_dependencies(dest, progress=progress)
+            try:
+                import importlib
+
+                importlib.invalidate_caches()
+            except Exception:
+                pass
+            if deps.get("requirements"):
+                refresh_local_plugin(dest.name)
         if not existed:
             status = "installed"
             detail = f"installed {src_ver or 'ok'}"
@@ -1018,9 +1026,21 @@ def install_from_catalog(
             deps: Dict[str, Any] = {"ok": True, "detail": ""}
             if not same:
                 _copy_plugin(src, dest)
-                refresh_local_plugin(dest.stem if dest.is_file() else dest.name)
+                plugin_key = dest.stem if dest.is_file() else dest.name
+                refresh_local_plugin(plugin_key)
                 emit(f"Installing dependencies for {name}...")
                 deps = install_plugin_dependencies(dest, progress=progress)
+                # Dependencies are installed after the first reload. Re-import so
+                # newly installed packages are visible and a plugin that failed
+                # to import before its requirements existed gets loaded now.
+                try:
+                    import importlib
+
+                    importlib.invalidate_caches()
+                except Exception:
+                    pass
+                if deps.get("requirements"):
+                    refresh_local_plugin(plugin_key)
             if not existed:
                 status = "installed"
                 detail = f"installed {src_ver or 'ok'}"

@@ -808,24 +808,290 @@ def plugin_for_storage(
     return get_plugin(plugin_name, config)
 
 
+def _resolve_path(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except Exception:
+        return path
+
+
+def _path_inside(path: Path, roots: Sequence[Path]) -> bool:
+    resolved = _resolve_path(path)
+    for root in roots:
+        if resolved == root:
+            return True
+        try:
+            if root.is_dir() and root in resolved.parents:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _plugin_code_roots(name: str) -> List[Path]:
+    """Directories (or single .py files) that hold ``name``'s installed code."""
+    roots: List[Path] = []
+    seen: set[str] = set()
+
+    def _add(path: Path) -> None:
+        resolved = _resolve_path(path)
+        key = str(resolved)
+        if key in seen:
+            return
+        try:
+            exists = resolved.exists()
+        except Exception:
+            exists = False
+        if not exists:
+            return
+        seen.add(key)
+        roots.append(resolved)
+
+    bases: List[Path] = []
+    try:
+        bases.extend(_iter_external_plugin_dirs())
+    except Exception:
+        pass
+    bases.append(_repo_root() / "plugins")
+    for base in bases:
+        _add(base / name)
+        _add(base / f"{name}.py")
+
+    info = REGISTRY._lookup.get(str(name).strip().lower())
+    module_name = str(getattr(info, "module", "") or "") if info is not None else ""
+    module = sys.modules.get(module_name) if module_name else None
+    file_name = getattr(module, "__file__", None) if module is not None else None
+    if file_name:
+        file_path = _resolve_path(Path(str(file_name)))
+        _add(file_path.parent if file_path.name == "__init__.py" else file_path)
+    return roots
+
+
+def _module_file_inside(module: Any, roots: Sequence[Path]) -> bool:
+    if module is None or not roots:
+        return False
+    file_name = getattr(module, "__file__", None)
+    if file_name:
+        try:
+            if _path_inside(Path(str(file_name)), roots):
+                return True
+        except Exception:
+            pass
+    paths = getattr(module, "__path__", None)
+    if paths:
+        try:
+            entries = [Path(str(entry)) for entry in list(paths)]
+        except Exception:
+            entries = []
+        if entries and all(_path_inside(entry, roots) for entry in entries):
+            return True
+    return False
+
+
+def _evict_plugin_modules(name: str, roots: Sequence[Path], extra_prefixes: Sequence[str] = ()) -> List[str]:
+    """Drop ``name`` and its submodules from ``sys.modules`` so the next import reads disk.
+
+    Matches ``plugins.<name>`` (and submodules), external synthetic module names
+    registered for this plugin, and any module whose ``__file__`` lives inside
+    the plugin directory. The ``plugins`` package itself is never removed.
+    """
+    prefixes = {f"plugins.{name}", *extra_prefixes}
+    info = REGISTRY._lookup.get(str(name).strip().lower())
+    if info is not None and getattr(info, "module", None):
+        prefixes.add(str(info.module))
+    for mod_name in list(REGISTRY._external_modules):
+        module = sys.modules.get(mod_name)
+        if _module_file_inside(module, roots):
+            prefixes.add(mod_name)
+
+    removed: List[str] = []
+    for mod_name, module in list(sys.modules.items()):
+        if not mod_name or mod_name == "plugins" or mod_name == REGISTRY.package_name:
+            continue
+        matched = False
+        for prefix in prefixes:
+            if not prefix or prefix == "plugins":
+                continue
+            if mod_name == prefix or mod_name.startswith(prefix + "."):
+                if prefix.startswith("plugins.") or prefix.startswith("_medeia_plugin"):
+                    matched = True
+                elif _module_file_inside(module, roots) or module is None:
+                    matched = True
+                break
+        if not matched and _module_file_inside(module, roots):
+            matched = True
+        if not matched:
+            continue
+        sys.modules.pop(mod_name, None)
+        removed.append(mod_name)
+        REGISTRY._modules.discard(mod_name)
+        try:
+            REGISTRY._external_modules.discard(mod_name)
+        except Exception:
+            pass
+    return removed
+
+
+def _import_refreshed_plugin(name: str, evicted: Sequence[str]) -> Optional[ModuleType]:
+    package_module = f"plugins.{name}"
+    plugin_dir = _repo_root() / "plugins" / name
+    plugin_file = _repo_root() / "plugins" / f"{name}.py"
+    if plugin_dir.is_dir() or plugin_file.is_file() or package_module in evicted:
+        try:
+            return importlib.import_module(package_module)
+        except Exception as exc:
+            debug(f"[plugin] Failed to import '{package_module}' during refresh: {exc}")
+    # External drop-in plugins are loaded under synthetic module names.
+    REGISTRY._external_dirs_scanned = False
+    REGISTRY._discover_external_plugins()
+    roots = _plugin_code_roots(name)
+    for mod_name in list(REGISTRY._external_modules):
+        module = sys.modules.get(mod_name)
+        if module is not None and _module_file_inside(module, roots) and "." not in mod_name:
+            return module
+    for mod_name in evicted:
+        module = sys.modules.get(mod_name)
+        if module is not None and "." not in mod_name:
+            return module
+    return None
+
+
+def _refresh_plugin_commands(name: str, roots: Sequence[Path]) -> None:
+    """Re-register commands from a reloaded plugin's ``commands.py``.
+
+    Refresh normally leaves existing command names alone so a plugin cannot
+    steal a native command. Commands whose current function was defined by
+    this plugin are replaced with the newly imported implementation.
+    """
+    try:
+        cmdlet_pkg = sys.modules.get("cmdlet")
+        if cmdlet_pkg is None or not getattr(cmdlet_pkg, "_MODULES_LOADED", False):
+            return
+        from PluginCore.commands import iter_command_objects, iter_plugin_command_module_names
+
+        registry = cmdlet_pkg.REGISTRY
+        prefixes = (f"plugins.{name}",)
+        for module_name in iter_plugin_command_module_names():
+            try:
+                module = importlib.import_module(module_name)
+            except Exception:
+                continue
+            owner = module_name[: -len(".commands")] if module_name.endswith(".commands") else module_name
+            belongs = owner in prefixes or owner.startswith(f"plugins.{name}.") or _module_file_inside(module, roots)
+            if not belongs:
+                parent = sys.modules.get(owner)
+                belongs = _module_file_inside(parent, roots)
+            if not belongs:
+                continue
+            for cmdlet_obj in iter_command_objects(module):
+                run_fn = getattr(cmdlet_obj, "exec", None)
+                if not callable(run_fn):
+                    continue
+                keys: List[str] = []
+                cmd_name = getattr(cmdlet_obj, "name", None)
+                if cmd_name:
+                    keys.append(str(cmd_name).replace("_", "-").lower())
+                for attr in ("alias", "aliases"):
+                    values = getattr(cmdlet_obj, attr, None) or []
+                    if isinstance(values, (list, tuple)):
+                        keys.extend(str(v).replace("_", "-").lower() for v in values if str(v or "").strip())
+                for key in keys:
+                    current = registry.get(key)
+                    if current is None:
+                        registry[key] = run_fn
+                        continue
+                    current_mod = str(getattr(current, "__module__", "") or "")
+                    current_module = sys.modules.get(current_mod)
+                    if (
+                        current_mod == owner
+                        or current_mod.startswith(owner + ".")
+                        or current_mod == f"plugins.{name}"
+                        or current_mod.startswith(f"plugins.{name}.")
+                        or _module_file_inside(current_module, roots)
+                    ):
+                        registry[key] = run_fn
+    except Exception as exc:
+        debug(f"[plugin] Failed to refresh commands for '{name}': {exc}")
+
+
+def _drop_plugin_bytecode(roots: Sequence[Path]) -> None:
+    """Delete cached bytecode for a plugin being reloaded.
+
+    Timestamp-based ``.pyc`` files are reused when the source has the same
+    size and the same whole-second mtime as the cached copy. An in-place edit
+    (or a copy that preserves mtimes) can hit that case, so a reload would
+    execute the previous bytecode. Removing the plugin's own caches forces a
+    fresh compile from the files on disk.
+    """
+    for root in roots:
+        try:
+            if root.is_file():
+                candidates = [Path(importlib.util.cache_from_source(str(root)))]
+                legacy = root.with_suffix(".pyc")
+                candidates.append(legacy)
+            elif root.is_dir():
+                candidates = list(root.rglob("*.pyc"))
+            else:
+                continue
+        except Exception:
+            continue
+        for candidate in candidates:
+            try:
+                if candidate.is_file():
+                    candidate.unlink()
+            except Exception:
+                pass
+
+
 def refresh_local_plugin(name: str) -> bool:
-    """Import or reload ``plugins.<name>`` and register it."""
+    """Reload an installed plugin from disk, including its submodules.
+
+    ``importlib.reload`` only re-executes the package ``__init__``; already
+    imported submodules (for example ``plugins.archiveorg.ia``) stay cached,
+    so an updated plugin kept running old code until the process restarted.
+    Evict every module that belongs to this plugin, invalidate import caches,
+    then import and re-register it.
+    """
     normalized = str(name or "").strip()
     if not normalized:
         return False
-    module_name = f"plugins.{normalized}"
+    # Folder names are the module names; tolerate callers passing a path stem.
+    normalized = Path(normalized).name
+    if normalized.endswith(".py"):
+        normalized = normalized[:-3]
     REGISTRY.discover()
-    REGISTRY._modules.discard(module_name)
+    roots = _plugin_code_roots(normalized)
+    evicted = _evict_plugin_modules(normalized, roots)
+    _drop_plugin_bytecode(roots)
+    importlib.invalidate_caches()
     try:
-        if module_name in sys.modules:
-            module = importlib.reload(sys.modules[module_name])
-        else:
-            module = importlib.import_module(module_name)
+        module = _import_refreshed_plugin(normalized, evicted)
     except Exception as exc:
         debug(f"[plugin] Failed to refresh '{normalized}': {exc}")
         return False
+    if module is None:
+        debug(f"[plugin] Failed to refresh '{normalized}': module not found")
+        return False
+    REGISTRY._modules.discard(getattr(module, "__name__", ""))
     REGISTRY._register_module(module, replace=True)
     clear_plugin_cache()
+    try:
+        _plugin_url_patterns.cache_clear()
+    except Exception:
+        pass
+    try:
+        from PluginCore.backend_registry import clear_plugin_backend_class_cache
+
+        clear_plugin_backend_class_cache()
+    except Exception:
+        pass
+    _refresh_plugin_commands(normalized, _plugin_code_roots(normalized) or roots)
+    try:
+        from SYS.cli_completer import clear_completer_plugin_caches
+
+        clear_completer_plugin_caches()
+    except Exception:
+        pass
     return True
 
 
