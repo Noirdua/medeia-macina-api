@@ -60,3 +60,4 @@ output/
 test-results/
 playwright-report/
 *.log
+logs/log_fallback.txt
