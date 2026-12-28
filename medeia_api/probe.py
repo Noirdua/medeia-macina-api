@@ -209,6 +209,19 @@ def _normalize_probe_result(data: Dict[str, Any], plugin_name: str, url: str) ->
     return result
 
 
+def _probe_plugin_instance(plugin_name: str, config: Any) -> Any:
+    """Instantiate a registered plugin without the validate()/dependency gate."""
+    try:
+        from PluginCore.registry import REGISTRY
+
+        info = REGISTRY.get(plugin_name)
+        if info is None:
+            return None
+        return info.plugin_class(config)
+    except Exception:
+        return None
+
+
 def _probe_duplicate_check(raw_urls: List[str]) -> Dict[str, Any]:
     urls: List[str] = []
     for raw in raw_urls:
@@ -483,7 +496,14 @@ def probe(url: str) -> Dict[str, Any]:
         plugin_name = str(match_plugin_name_for_url(url) or "").strip()
         if plugin_name and plugin_name.lower() not in {"ytdlp", "yt-dlp"}:
             try:
-                plugin = get_plugin(plugin_name, load_config())
+                config = load_config()
+                plugin = get_plugin(plugin_name, config)
+                if plugin is None:
+                    # get_plugin() hides plugins that are not configured yet or are
+                    # missing an optional dependency (e.g. telegram without Telethon
+                    # or API credentials). Probing only describes the URL, so still
+                    # let such a plugin answer through its probe_url hook.
+                    plugin = _probe_plugin_instance(plugin_name, config)
                 hook = getattr(plugin, "probe_url", None)
                 if callable(hook):
                     data = hook(url)
