@@ -60,3 +60,6 @@ output/
 test-results/
 playwright-report/
 *.log
+
+# Runtime fallback log written when the log database is unavailable
+log_fallback.txt
