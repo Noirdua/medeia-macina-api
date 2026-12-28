@@ -83,6 +83,7 @@ from .media_playback import (
     is_mpv_media_url,
     play_mpv_file,
     play_mpv_url,
+    wants_replace as wants_mpv_replace,
 )
 from .runtime import PACKAGE_ROOT, ensure_core_path, workspace_root
 
@@ -4693,6 +4694,7 @@ class Handler(BaseHTTPRequestHandler):
                         title=str(body.get("title") or ""),
                         instance=str(body.get("instance") or body.get("store") or ""),
                         file_hash=str(body.get("hash") or ""),
+                        replace=wants_mpv_replace(body),
                     ))
                     return
                 target = resolve_view_file(raw_target)
@@ -4702,7 +4704,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not is_mpv_media_file(target):
                     self._send(400, {"ok": False, "error": "Not an mpv-compatible media file."})
                     return
-                self._send(200, play_mpv_file(target, title=str(body.get("title") or "")))
+                self._send(200, play_mpv_file(
+                    target,
+                    title=str(body.get("title") or ""),
+                    replace=wants_mpv_replace(body),
+                ))
                 return
             if path == "/pipe":
                 indices_value = body.get("indices") if isinstance(body.get("indices"), list) else None
