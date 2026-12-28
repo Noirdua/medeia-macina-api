@@ -783,11 +783,15 @@ def _table_payload() -> Dict[str, Any]:
             "rows": rows,
             "actions": actions,
             "total": 0,
+            "limit": 0,
+            "offset": 0,
             "details": {"capabilities": {"tags": False, "select": "command"}},
             "bulk": {"tags": False, "urls": False},
         }
     title = str(getattr(table, "title", "") or "")
     total: Optional[int] = None
+    limit_val: Optional[int] = None
+    offset_val: int = 0
     try:
         get_table_metadata = getattr(table, "get_table_metadata", None)
         meta = get_table_metadata() if callable(get_table_metadata) else {}
@@ -795,8 +799,16 @@ def _table_payload() -> Dict[str, Any]:
             raw_total = meta.get("total_results")
             if isinstance(raw_total, (int, float)):
                 total = max(0, int(raw_total))
+            raw_limit = meta.get("limit")
+            if isinstance(raw_limit, (int, float)) and int(raw_limit) > 0:
+                limit_val = int(raw_limit)
+            raw_offset = meta.get("offset")
+            if isinstance(raw_offset, (int, float)):
+                offset_val = max(0, int(raw_offset))
     except Exception:
         total = None
+        limit_val = None
+        offset_val = 0
     for index, row in enumerate(getattr(table, "rows", []) or [], 1):
         pairs = row.to_list() if hasattr(row, "to_list") else None
         if pairs is None and isinstance(row, dict):
@@ -887,6 +899,8 @@ def _table_payload() -> Dict[str, Any]:
         "rows": rows,
         "actions": public,
         "total": total if total is not None else len(rows),
+        "limit": limit_val if limit_val is not None else len(rows),
+        "offset": offset_val,
         "details": details,
         "bulk": {"tags": bulk_tags, "urls": bulk_urls, "delete": bulk_delete},
         "row_sources": row_sources,
