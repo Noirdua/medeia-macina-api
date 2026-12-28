@@ -301,6 +301,15 @@ class Download_File(Cmdlet):
     def _record_download_item(self, item: Any) -> None:
         if not isinstance(item, dict):
             return
+        is_local_source = bool(item.get("_local_source"))
+        if not is_local_source and not getattr(self, "_current_run_explicit_destination", False):
+            raw_path = item.get("path")
+            if raw_path:
+                try:
+                    from SYS.pipeline_state import record_job_downloaded_file
+                    record_job_downloaded_file(raw_path)
+                except Exception:
+                    pass
         bucket = getattr(self, "_downloaded_detail_items", None)
         if not isinstance(bucket, list):
             self._downloaded_detail_items = [item]
@@ -540,6 +549,7 @@ class Download_File(Cmdlet):
         progress = PipelineProgress(pipeline_context)
         prev_progress = None
         had_progress_key = False
+        prev_explicit_destination = bool(getattr(self, "_current_run_explicit_destination", False))
         try:
             self._download_run_depth = int(getattr(self, "_download_run_depth", 0) or 0) + 1
         except Exception:
@@ -556,6 +566,9 @@ class Download_File(Cmdlet):
                 pass
 
             parsed = parse_cmdlet_args(args, self)
+            self._current_run_explicit_destination = bool(
+                prev_explicit_destination or parsed.get("path") or parsed.get("storage")
+            )
             query_text = str(parsed.get("query") or "").strip()
             if query_text:
                 kept_query_tokens: List[str] = []
@@ -921,6 +934,7 @@ class Download_File(Cmdlet):
             return 1
 
         finally:
+            self._current_run_explicit_destination = prev_explicit_destination
             try:
                 if isinstance(config, dict):
                     if had_progress_key:

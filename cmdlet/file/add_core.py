@@ -917,6 +917,13 @@ class Add_File(Cmdlet):
             progress.step("finalized")
             progress.clear_status()
 
+        if failures > 0:
+            try:
+                from SYS.pipeline_state import mark_job_add_failure
+                mark_job_add_failure()
+            except Exception:
+                pass
+
         if successes > 0:
             return 0
         return 1

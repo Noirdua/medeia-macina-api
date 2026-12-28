@@ -104,6 +104,7 @@ def _emit_local_file(
     progress: PipelineProgress,
     config: Dict[str, Any],
     provider_hint: Optional[str] = None,
+    is_local_source: bool = False,
 ) -> None:
     title_val = (title_hint or downloaded_path.stem or "Unknown").strip() or downloaded_path.stem
     hash_value = sha256_file(downloaded_path)
@@ -144,7 +145,8 @@ def _emit_local_file(
 
     pipeline_context.emit(payload)
     try:
-        self._record_download_item(payload)
+        record_payload = dict(payload, _local_source=True) if is_local_source else payload
+        self._record_download_item(record_payload)
     except Exception:
         pass
 
@@ -242,6 +244,11 @@ def _download_provider_items(
             path_from_result=coerce_to_path,
         )
     except Exception as exc:
+        try:
+            from SYS.pipeline_state import mark_job_download_failure
+            mark_job_download_failure()
+        except Exception:
+            pass
         log(f"Plugin {provider_name} download_items error: {exc}", file=sys.stderr)
         return 0
 
@@ -557,6 +564,11 @@ def _process_explicit_urls(
                 break
 
     if failed_urls:
+        try:
+            from SYS.pipeline_state import mark_job_download_failure
+            mark_job_download_failure()
+        except Exception:
+            pass
         log(
             f"Failed URLs ({len(failed_urls)}/{total_urls}): "
             + ", ".join(failed_urls[:10]),
@@ -799,6 +811,11 @@ def _process_provider_items(self,
             downloaded_count += 1
 
         except Exception as e:
+            try:
+                from SYS.pipeline_state import mark_job_download_failure
+                mark_job_download_failure()
+            except Exception:
+                pass
             log(f"Download failed: {e}", file=sys.stderr)
         finally:
             if provider_obj is not None and getattr(provider_obj, "prefers_transfer_progress", False):
