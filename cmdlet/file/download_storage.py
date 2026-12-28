@@ -1365,14 +1365,17 @@ def _export_store_file(
         dest_path = reserve_download_path(final_output_dir, filename, fallback="export")
         shutil.copy2(Path(source_path), dest_path)
 
-    pipeline_context.emit(
-        build_file_result_payload(
-            title=filename,
-            hash_value=file_hash,
-            store=store_name,
-            path=str(dest_path),
-        )
+    exported_payload = build_file_result_payload(
+        title=filename,
+        hash_value=file_hash,
+        store=store_name,
+        path=str(dest_path),
     )
+    pipeline_context.emit(exported_payload)
+    try:
+        self._record_download_item(exported_payload)
+    except Exception:
+        pass
     return 0
 
 
@@ -1446,6 +1449,7 @@ def _process_explicit_local_sources(
             full_metadata=None,
             progress=progress,
             config=config,
+            is_local_source=True,
         )
         downloaded_count += 1
     return downloaded_count

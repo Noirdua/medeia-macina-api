@@ -4,6 +4,7 @@ import http.client
 import hmac
 import ipaddress
 import json
+import logging
 import os
 import socket
 import sys
@@ -12,8 +13,10 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
+
+logger = logging.getLogger(__name__)
 
 from . import API_CONFIG_SCHEMA, __version__
 from .row_helpers import (
@@ -1318,7 +1321,8 @@ def _json_safe(value: Any, depth: int = 0) -> Any:
 def _job_for_storage(job: Dict[str, Any]) -> Dict[str, Any]:
     keys = (
         "id", "number", "status", "command", "error", "percent", "status_text",
-        "stages", "transfers", "events", "event_seq", "result", "logs",
+        "stages", "transfers", "downloaded_files", "partial_failure",
+        "events", "event_seq", "result", "logs",
         "created", "updated", "started", "finished",
     )
     stored: Dict[str, Any] = {}
@@ -1421,17 +1425,179 @@ def _download_output_dir() -> Path:
     return Path(resolve_output_dir(load_config())).resolve()
 
 
-def _safe_held_path(path: Path, root: Path) -> Optional[Path]:
+_JOB_SIDECAR_SUFFIXES = (".metadata", ".notes", ".tag", ".json")
+
+
+def _is_path_inside(candidate: Path, root: Path) -> bool:
+    try:
+        cand = candidate.expanduser().resolve()
+        base = root.expanduser().resolve()
+    except Exception:
+        return False
+    return cand == base or base in cand.parents
+
+
+def _local_plugin_storage_roots(config: Optional[Dict[str, Any]] = None) -> List[Path]:
+    roots: List[Path] = []
+    seen: set[str] = set()
+    try:
+        from SYS.config import get_local_storage_path, get_plugin_block, load_config
+        from SYS.utils import expand_path
+
+        cfg = config if isinstance(config, dict) else load_config()
+    except Exception:
+        return roots
+
+    def _add(raw: Any) -> None:
+        if not raw:
+            return
+        try:
+            resolved = expand_path(str(raw)).resolve()
+        except Exception:
+            return
+        key = str(resolved)
+        if key not in seen:
+            seen.add(key)
+            roots.append(resolved)
+
+    def _collect_from_block(block: Any) -> None:
+        if not isinstance(block, dict):
+            return
+        _add(block.get("path") or block.get("PATH"))
+        for value in block.values():
+            if isinstance(value, dict):
+                _add(value.get("path") or value.get("PATH"))
+
+    # Inspect raw plugin.local first (handles both legacy flat and multi-instance
+    # layouts without mutating caller config via _canonicalize_plugin_config).
+    raw_plugins = cfg.get("plugin")
+    if isinstance(raw_plugins, dict):
+        for key, value in raw_plugins.items():
+            if str(key or "").strip().lower() in {"local", "filesystem", "fs"}:
+                _collect_from_block(value)
+
+    try:
+        cfg_copy = dict(cfg)
+        if isinstance(raw_plugins, dict):
+            cfg_copy["plugin"] = dict(raw_plugins)
+        default_local = get_local_storage_path(cfg_copy)
+        if default_local is not None:
+            _add(default_local)
+        _collect_from_block(get_plugin_block(cfg_copy, "local"))
+    except Exception:
+        pass
+
+    return roots
+
+
+def _safe_held_path(
+    path: Path,
+    root: Path,
+    *,
+    protected_roots: Optional[Sequence[Path]] = None,
+) -> Optional[Path]:
     try:
         resolved = path.expanduser().resolve()
-        root_resolved = root.resolve()
+        root_resolved = root.expanduser().resolve()
     except Exception:
         return None
     if not resolved.is_file():
         return None
     if resolved == root_resolved or root_resolved not in resolved.parents:
         return None
+    roots_to_protect = (
+        list(protected_roots)
+        if protected_roots is not None
+        else _local_plugin_storage_roots()
+    )
+    for protected in roots_to_protect:
+        if _is_path_inside(resolved, protected):
+            return None
     return resolved
+
+
+def _split_pipeline_token_stages(tokens: Sequence[str]) -> List[List[str]]:
+    stages: List[List[str]] = []
+    current: List[str] = []
+    for raw in tokens or []:
+        tok = str(raw)
+        if tok == "|":
+            if current:
+                stages.append(current)
+                current = []
+            continue
+        current.append(tok)
+    if current:
+        stages.append(current)
+    return stages
+
+
+def _pipeline_stage_kind(stage_tokens: Sequence[str]) -> Optional[str]:
+    if not stage_tokens:
+        return None
+    head = str(stage_tokens[0] or "").replace("_", "-").lstrip(".").lower()
+    if head in {"download-file", "dl-file", "download-http"}:
+        return "download"
+    if head in {"add-file", "add"}:
+        return "add"
+    if head == "file":
+        for raw in stage_tokens[1:]:
+            tok = str(raw or "").strip().lower()
+            if tok in {"-download", "--download", "download"}:
+                return "download"
+            if tok in {"-add", "--add", "add"}:
+                return "add"
+    return None
+
+
+def _stage_has_explicit_destination(stage_tokens: Sequence[str]) -> bool:
+    for raw in stage_tokens[1:]:
+        tok = str(raw or "").strip().lower()
+        if tok in {"-path", "--path", "-storage", "--storage"}:
+            return True
+        if tok.startswith(("-path=", "--path=", "-storage=", "--storage=")):
+            return True
+    return False
+
+
+def _is_managed_download_to_store_pipeline(tokens: Sequence[str]) -> bool:
+    stages = _split_pipeline_token_stages(tokens)
+    download_indices: List[int] = []
+    add_indices: List[int] = []
+    for idx, stage in enumerate(stages):
+        kind = _pipeline_stage_kind(stage)
+        if kind == "download":
+            if _stage_has_explicit_destination(stage):
+                return False
+            download_indices.append(idx)
+        elif kind == "add":
+            add_indices.append(idx)
+    if not download_indices or not add_indices:
+        return False
+    return any(add_idx > dl_idx for dl_idx in download_indices for add_idx in add_indices)
+
+
+def _job_candidate_paths(job: Dict[str, Any], root: Path) -> List[Path]:
+    candidates: List[Path] = []
+    raw_downloaded = job.get("downloaded_files") or []
+    if isinstance(raw_downloaded, list):
+        for raw in raw_downloaded:
+            text = str(raw or "").strip()
+            if text:
+                candidates.append(Path(text))
+    transfers = job.get("transfers") or {}
+    items = transfers.values() if isinstance(transfers, dict) else transfers
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw = str(item.get("path") or "").strip()
+        if raw:
+            candidates.append(Path(raw))
+        else:
+            label = str(item.get("label") or "").strip()
+            if label:
+                candidates.append(root / label)
+    return candidates
 
 
 def _job_held_files(job: Dict[str, Any]) -> List[Path]:
@@ -1441,24 +1607,152 @@ def _job_held_files(job: Dict[str, Any]) -> List[Path]:
         str(stage.get("label") or "").lower() == "upload" and stage.get("state") == "done"
         for stage in stages
     )
-    if status == "completed" and upload_done:
+    if status == "completed" and upload_done and not bool(job.get("partial_failure")):
         return []
     root = _download_output_dir()
+    protected_roots = _local_plugin_storage_roots()
     found: List[Path] = []
     seen = set()
-    transfers = job.get("transfers") or {}
-    items = transfers.values() if isinstance(transfers, dict) else transfers
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        raw = str(item.get("path") or "").strip()
-        candidate = Path(raw) if raw else root / str(item.get("label") or "")
-        safe = _safe_held_path(candidate, root)
+    for candidate in _job_candidate_paths(job, root):
+        safe = _safe_held_path(candidate, root, protected_roots=protected_roots)
         if safe is None or str(safe) in seen:
             continue
         seen.add(str(safe))
         found.append(safe)
     return found
+
+
+def _other_jobs_referenced_paths(exclude_job_id: str, root: Path) -> set[str]:
+    referenced: set[str] = set()
+    with _JOBS_LOCK:
+        other_jobs = [
+            dict(other)
+            for other_id, other in _JOBS.items()
+            if other_id != exclude_job_id and isinstance(other, dict)
+        ]
+    for other in other_jobs:
+        other_status = str(other.get("status") or "").lower()
+        if other_status not in {"queued", "running", "failed"} and not bool(other.get("partial_failure")):
+            continue
+        for candidate in _job_candidate_paths(other, root):
+            try:
+                referenced.add(str(candidate.expanduser().resolve()))
+            except Exception:
+                continue
+    return referenced
+
+
+def _cleanup_completed_job_files(
+    job_id: str,
+    job_snapshot: Dict[str, Any],
+    tokens: Sequence[str],
+    job_state: Any,
+    payload: Dict[str, Any],
+) -> int:
+    if str(job_snapshot.get("status") or "").lower() != "completed":
+        return 0
+    if not bool(payload.get("ok")):
+        return 0
+    try:
+        if int(payload.get("code") or 0) != 0:
+            return 0
+    except Exception:
+        return 0
+    if str(job_snapshot.get("error") or "").strip() or str(payload.get("error") or "").strip():
+        return 0
+    if bool(getattr(job_state, "job_download_had_failures", False)):
+        return 0
+    if bool(getattr(job_state, "job_add_had_failures", False)):
+        return 0
+    if bool(getattr(job_state, "job_pipeline_cancelled", False)):
+        return 0
+    if bool(job_snapshot.get("partial_failure")):
+        return 0
+    if "failed urls (" in str(job_snapshot.get("logs") or "").lower():
+        return 0
+    stages = [stage for stage in (job_snapshot.get("stages") or []) if isinstance(stage, dict)]
+    if any(str(stage.get("state") or "").lower() == "failed" for stage in stages):
+        return 0
+    if not _is_managed_download_to_store_pipeline(tokens):
+        return 0
+
+    try:
+        root = _download_output_dir()
+    except Exception as exc:
+        logger.warning("Completed-job cleanup skipped: could not resolve download output dir: %s", exc)
+        return 0
+    protected_roots = _local_plugin_storage_roots()
+
+    raw_candidates: List[Path] = []
+    recorded = list(getattr(job_state, "job_downloaded_files", []) or [])
+    if recorded:
+        for raw in recorded:
+            text = str(raw or "").strip()
+            if text:
+                raw_candidates.append(Path(text))
+    else:
+        transfers = job_snapshot.get("transfers") or {}
+        items = transfers.values() if isinstance(transfers, dict) else transfers
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            raw = str(item.get("path") or "").strip()
+            if raw:
+                raw_candidates.append(Path(raw))
+            else:
+                label = str(item.get("label") or "").strip()
+                if label:
+                    raw_candidates.append(root / label)
+
+    if not raw_candidates:
+        return 0
+
+    other_job_paths = _other_jobs_referenced_paths(job_id, root)
+    removed = 0
+    seen: set[str] = set()
+    candidate_dirs: set[Path] = set()
+
+    for candidate in raw_candidates:
+        safe = _safe_held_path(candidate, root, protected_roots=protected_roots)
+        if safe is None:
+            continue
+        key = str(safe)
+        if key in seen or key in other_job_paths:
+            continue
+        seen.add(key)
+
+        try:
+            safe.unlink()
+            removed += 1
+            candidate_dirs.add(safe.parent)
+        except OSError as exc:
+            logger.warning("Could not delete completed job file %s: %s", safe, exc)
+            continue
+
+        for suffix in _JOB_SIDECAR_SUFFIXES:
+            sidecar = safe.parent / f"{safe.name}{suffix}"
+            safe_sidecar = _safe_held_path(sidecar, root, protected_roots=protected_roots)
+            if safe_sidecar is None or str(safe_sidecar) in other_job_paths:
+                continue
+            try:
+                safe_sidecar.unlink()
+            except OSError as exc:
+                logger.warning("Could not delete completed job sidecar %s: %s", safe_sidecar, exc)
+
+    # Prune now-empty subfolders created inside the managed download folder, deepest first.
+    # Never delete the managed download root itself or any protected local storage root.
+    for folder in sorted(candidate_dirs, key=lambda p: len(p.parts), reverse=True):
+        current = folder
+        while current != root and root in current.parents:
+            if any(_is_path_inside(current, prot) for prot in protected_roots):
+                break
+            try:
+                current.rmdir()
+            except OSError:
+                break
+            current = current.parent
+
+    return removed
 
 
 def _delete_held_files(paths: List[Path]) -> int:
@@ -1753,13 +2047,24 @@ def _run_job(
                     except Exception:
                         pass
                 payload = _execute_tokens_payload(tokens, command_text, use_current_state=True)
+                cleanup_snapshot: Optional[Dict[str, Any]] = None
                 with _JOBS_LOCK:
                     target = _JOBS.get(job_id)
                     if target is not None:
                         target["logs"] = _clean_job_logs(log_stream.text())
                         target.pop("log_stream", None)
                         target["result"] = payload
+                        target["downloaded_files"] = list(
+                            getattr(job_state, "job_downloaded_files", []) or []
+                        )
                         ok = bool(payload.get("ok"))
+                        had_partial_failure = bool(
+                            getattr(job_state, "job_download_had_failures", False)
+                            or getattr(job_state, "job_add_had_failures", False)
+                            or getattr(job_state, "job_pipeline_cancelled", False)
+                            or "failed urls (" in str(target.get("logs") or "").lower()
+                        )
+                        target["partial_failure"] = bool(ok and had_partial_failure)
                         target["status"] = "completed" if ok else "failed"
                         error_text = "" if ok else str(payload.get("error") or "Command failed")
                         if not ok:
@@ -1804,12 +2109,40 @@ def _run_job(
                                     stage["status"] = ""
                         target["finished"] = time.time()
                         target["updated"] = target["finished"]
+                        if ok and not target.get("partial_failure"):
+                            cleanup_snapshot = {
+                                "status": target.get("status"),
+                                "error": target.get("error"),
+                                "logs": target.get("logs"),
+                                "partial_failure": target.get("partial_failure"),
+                                "stages": [dict(s) for s in target.get("stages", []) if isinstance(s, dict)],
+                                "transfers": {
+                                    k: dict(v)
+                                    for k, v in (target.get("transfers") or {}).items()
+                                    if isinstance(v, dict)
+                                },
+                                "downloaded_files": list(target.get("downloaded_files") or []),
+                            }
+                if cleanup_snapshot is not None:
+                    try:
+                        _cleanup_completed_job_files(
+                            job_id,
+                            cleanup_snapshot,
+                            tokens,
+                            job_state,
+                            payload,
+                        )
+                    except Exception as cleanup_exc:
+                        logger.warning("Completed-job file cleanup failed for job %s: %s", job_id, cleanup_exc)
             except Exception as exc:
                 with _JOBS_LOCK:
                     target = _JOBS.get(job_id)
                     if target is not None:
                         target["logs"] = _clean_job_logs(log_stream.text())
                         target.pop("log_stream", None)
+                        target["downloaded_files"] = list(
+                            getattr(job_state, "job_downloaded_files", []) or []
+                        )
                         target["status"] = "failed"
                         target["error"] = str(exc)
                         target["status_text"] = str(exc)
@@ -1889,6 +2222,8 @@ def _start_job(
             for index, label in enumerate(labels)
         ],
         "transfers": {},
+        "downloaded_files": [],
+        "partial_failure": False,
         "events": [],
         "event_seq": 0,
         "result": None,

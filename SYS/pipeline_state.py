@@ -217,6 +217,10 @@ class PipelineState:
     last_execution_result: Dict[str, Any] = field(default_factory=dict)
     last_result_message: str = ""
     progress_event_callback: Any = None
+    job_downloaded_files: List[str] = field(default_factory=list)
+    job_download_had_failures: bool = False
+    job_add_had_failures: bool = False
+    job_pipeline_cancelled: bool = False
 
     def reset(self) -> None:
         self.current_context = None
@@ -246,6 +250,10 @@ class PipelineState:
         self.last_execution_result = {}
         self.last_result_message = ""
         self.progress_event_callback = None
+        self.job_downloaded_files = []
+        self.job_download_had_failures = False
+        self.job_add_had_failures = False
+        self.job_pipeline_cancelled = False
 
 
 # ---------------------------------------------------------------------------
@@ -301,10 +309,32 @@ PIPELINE_MISSING = object()
 
 def request_pipeline_stop(*, reason: str = "", exit_code: int = 0) -> None:
     state = _get_pipeline_state()
+    state.job_pipeline_cancelled = True
     state.pipeline_stop = {
         "reason": str(reason or "").strip(),
         "exit_code": int(exit_code),
     }
+
+
+def record_job_downloaded_file(path: Any) -> None:
+    if path is None:
+        return
+    raw = str(path).strip()
+    if not raw:
+        return
+    state = _get_pipeline_state()
+    if raw not in state.job_downloaded_files:
+        state.job_downloaded_files.append(raw)
+
+
+def mark_job_download_failure() -> None:
+    state = _get_pipeline_state()
+    state.job_download_had_failures = True
+
+
+def mark_job_add_failure() -> None:
+    state = _get_pipeline_state()
+    state.job_add_had_failures = True
 
 
 def get_pipeline_stop() -> Optional[Dict[str, Any]]:
@@ -1409,6 +1439,9 @@ __all__ = [
     "request_pipeline_stop",
     "get_pipeline_stop",
     "clear_pipeline_stop",
+    "record_job_downloaded_file",
+    "mark_job_download_failure",
+    "mark_job_add_failure",
     # Execution mode
     "set_background_job",
     "is_background_job",
