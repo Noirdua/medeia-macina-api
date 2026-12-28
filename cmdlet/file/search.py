@@ -85,6 +85,35 @@ def _extract_limit_from_query(query: str) -> Tuple[str, int, bool]:
     cleaned = re.sub(r"\s{2,}", " ", text).strip().strip(",")
     return cleaned, limit, limit_set
 
+
+_OFFSET_INLINE_RE: re.Pattern = re.compile(
+    r"(?:^|[\s,])offset\s*[=:]\s*(\d+)(?=[\s,]|$)",
+    flags=re.IGNORECASE,
+)
+
+
+def _extract_offset_from_query(query: str) -> Tuple[str, int, bool]:
+    """Pull offset:N / offset=N out of a -query string; return cleaned query, offset, and whether set."""
+    text = str(query or "").strip()
+    if not text:
+        return "", 0, False
+
+    offset_set = False
+    offset = 0
+
+    match = _OFFSET_INLINE_RE.search(text)
+    if match:
+        try:
+            offset = max(0, int(match.group(1)))
+            offset_set = True
+        except (TypeError, ValueError):
+            offset = 0
+            offset_set = False
+        text = _OFFSET_INLINE_RE.sub(" ", text)
+
+    cleaned = re.sub(r"\s{2,}", " ", text).strip().strip(",")
+    return cleaned, offset, offset_set
+
 _STORE_FILTER_RE: re.Pattern = re.compile(
     r"\binstance:(\[[^\]]*\]|[^\s,]+)",
     flags=re.IGNORECASE,
@@ -696,6 +725,7 @@ class search_file(Cmdlet):
         refresh_mode: bool,
         config: Dict[str, Any],
         system_predicates: Optional[List[SystemPredicate]] = None,
+        offset: int = 0,
     ) -> int:
         """Execute external plugin search."""
 
@@ -831,7 +861,27 @@ class search_file(Cmdlet):
                 ],
                 border_style="cyan",
             )
-            results = provider.search(query, limit=limit, filters=search_filters or None)
+            safe_offset = max(0, int(offset or 0))
+            if safe_offset > 0:
+                try:
+                    results = provider.search(
+                        query,
+                        limit=limit,
+                        filters=search_filters or None,
+                        offset=safe_offset,
+                    )
+                except TypeError:
+                    raw_results = (
+                        provider.search(
+                            query,
+                            limit=limit + safe_offset,
+                            filters=search_filters or None,
+                        )
+                        or []
+                    )
+                    results = list(raw_results)[safe_offset : safe_offset + limit]
+            else:
+                results = provider.search(query, limit=limit, filters=search_filters or None)
             debug_panel(
                 "search-file plugin response",
                 [
@@ -899,10 +949,12 @@ class search_file(Cmdlet):
                 total_count = int(total_results)
             except (TypeError, ValueError):
                 total_count = len(results_list)
-            total_count = max(total_count, len(results_list))
+            total_count = max(total_count, safe_offset + len(results_list))
             try:
                 table_meta = table.get_table_metadata()
                 table_meta["total_results"] = total_count
+                table_meta["limit"] = int(limit or 0)
+                table_meta["offset"] = safe_offset
                 table.set_table_metadata(table_meta)
             except Exception:
                 pass
@@ -1103,6 +1155,7 @@ class search_file(Cmdlet):
         if query_limit_set:
             limit = query_limit
             limit_set = True
+        query, offset, _query_offset_set = _extract_offset_from_query(query)
 
         query, system_predicates = parse_system_predicates(query)
         if system_predicates:
@@ -1171,6 +1224,7 @@ class search_file(Cmdlet):
                 refresh_mode=refresh_mode,
                 config=config,
                 system_predicates=system_predicates,
+                offset=offset,
             )
 
         store_filter: Optional[str] = None
