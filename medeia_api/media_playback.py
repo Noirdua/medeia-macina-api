@@ -36,7 +36,39 @@ def is_mpv_media_url(raw: str) -> bool:
         return False
 
 
-def _play_mpv_item(item: Dict[str, Any], *, display_target: str) -> Dict[str, Any]:
+def _queue_for_play(mpv_commands: Any, items: list, *, replace: bool, config: Any) -> bool:
+    """Queue items for "Play with mpv".
+
+    Default: append to the running mpv playlist with mpv's append-play flag,
+    so whatever is currently playing is not interrupted and an idle mpv starts
+    playing the new item. When mpv is not running, the plugin launches it and
+    plays the items in order. replace=True keeps the old behaviour of
+    replacing the current playlist.
+    """
+    import inspect
+
+    kwargs: Dict[str, Any] = {
+        "clear_first": bool(replace),
+        "config": config,
+        "start_opts": {},
+        "wait": False,
+    }
+    if not replace:
+        try:
+            params = inspect.signature(mpv_commands._queue_items).parameters
+            supports_append_play = "append_play" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            )
+        except (TypeError, ValueError):
+            supports_append_play = False
+        if supports_append_play:
+            # Older mpv plugin versions only know plain "append"; they still
+            # append instead of replacing, they just may not auto-start when idle.
+            kwargs["append_play"] = True
+    return bool(mpv_commands._queue_items(items, **kwargs))
+
+
+def _play_mpv_items(items: list, *, display_target: str, replace: bool = False) -> Dict[str, Any]:
     try:
         from SYS.config import load_config
         from plugins.mpv import commands as mpv_commands
@@ -47,31 +79,37 @@ def _play_mpv_item(item: Dict[str, Any], *, display_target: str) -> Dict[str, An
         MPV(check_mpv=True)
     except Exception as exc:
         raise ValueError(f"mpv unavailable: {exc}")
-    started = bool(mpv_commands._queue_items(
-        [item],
-        clear_first=True,
-        config=load_config(),
-        start_opts={},
-        wait=False,
-    ))
+    started = _queue_for_play(mpv_commands, items, replace=replace, config=load_config())
     probe = MPV().probe()
     if probe.get("state") != "ok":
         raise ValueError(f"mpv did not start or answer on IPC ({probe.get('state')})")
-    return {
+    first = items[0] if items else {}
+    result: Dict[str, Any] = {
         "ok": True,
         "started": started,
         "path": display_target,
-        "title": str(item.get("title") or Path(display_target).name),
+        "title": str(first.get("title") or Path(display_target).name),
+        "mode": "replace" if replace else "append",
     }
+    if len(items) > 1:
+        result["count"] = len(items)
+    return result
 
 
-def play_mpv_file(target: Path, *, title: str = "") -> Dict[str, Any]:
-    """Open a validated local media file in the shared Medeia mpv player."""
+def _play_mpv_item(item: Dict[str, Any], *, display_target: str, replace: bool = False) -> Dict[str, Any]:
+    return _play_mpv_items([item], display_target=display_target, replace=replace)
+
+
+def play_mpv_file(target: Path, *, title: str = "", replace: bool = False) -> Dict[str, Any]:
+    """Open a validated local media file in the shared Medeia mpv player.
+
+    Appends to the mpv playlist unless replace is True.
+    """
     clean_title = str(title or "").strip()
     item: Dict[str, Any] = {"path": str(target)}
     if clean_title:
         item["title"] = clean_title
-    return _play_mpv_item(item, display_target=str(target))
+    return _play_mpv_item(item, display_target=str(target), replace=replace)
 
 
 def play_mpv_url(
@@ -80,8 +118,12 @@ def play_mpv_url(
     title: str = "",
     instance: str = "",
     file_hash: str = "",
+    replace: bool = False,
 ) -> Dict[str, Any]:
-    """Open a media URL (e.g. a Hydrus get_files/file URL) in the shared mpv player."""
+    """Open a media URL (e.g. a Hydrus get_files/file URL) in the shared mpv player.
+
+    Appends to the mpv playlist unless replace is True.
+    """
     text = str(url or "").strip()
     if not is_mpv_media_url(text):
         raise ValueError("URL is not an mpv-compatible media URL.")
@@ -104,4 +146,17 @@ def play_mpv_url(
         item["store"] = store
     if hash_value:
         item["hash"] = hash_value
-    return _play_mpv_item(item, display_target=text)
+    return _play_mpv_item(item, display_target=text, replace=replace)
+
+
+def wants_replace(body: Dict[str, Any]) -> bool:
+    """True when a /mpv/play request explicitly asks to replace the playlist."""
+    if not isinstance(body, dict):
+        return False
+    value = body.get("replace")
+    if isinstance(value, str):
+        if value.strip().lower() in ("1", "true", "yes", "on"):
+            return True
+    elif value:
+        return True
+    return str(body.get("mode") or "").strip().lower() == "replace"

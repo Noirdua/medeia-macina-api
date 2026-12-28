@@ -17,7 +17,7 @@ def test_media_extension_and_url_detection():
 def test_play_mpv_url_passes_hydrus_context(monkeypatch):
     captured = {}
 
-    def fake_play(item, *, display_target):
+    def fake_play(item, *, display_target, replace=False):
         captured["item"] = item
         captured["display_target"] = display_target
         return {"ok": True}
