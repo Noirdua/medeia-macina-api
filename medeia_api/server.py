@@ -2885,6 +2885,86 @@ def restore_deleted_titles_payload(body: Dict[str, Any]) -> tuple[int, Dict[str,
     return 200, payload
 
 
+def bulk_tags_payload(body: Dict[str, Any]) -> tuple[int, Dict[str, Any]]:
+    """Return (status, payload) for the Hydrus bulk tag editor.
+
+    Body: {"instance": str, "query": str, "op": "add"|"remove"|"rename", "tags": [str] | str,
+    "new_tag": str (rename), "service": str (default "my tags"), "dry_run": bool (default true),
+    "sample_limit": int}. dry_run true previews; false applies.
+    Stores without bulk_edit_tags answer 404 with unsupported: true.
+    """
+    instance = str(body.get("instance") or body.get("store") or "").strip()
+    if not instance:
+        return 400, {"ok": False, "error": "Bulk tag edit needs an instance."}
+    query = str(body.get("query") or "").strip()
+    if not query:
+        return 400, {"ok": False, "error": "Bulk tag edit needs a search query. Use * for all files."}
+    op = str(body.get("op") or body.get("operation") or "").strip().lower()
+    if op not in ("add", "remove", "rename"):
+        return 400, {"ok": False, "error": "Operation must be one of: add, remove, rename."}
+    tags = body.get("tags")
+    if tags is None and body.get("tag") is not None:
+        tags = body.get("tag")
+    if isinstance(tags, str):
+        tags = [tags]
+    if not isinstance(tags, list) or not [t for t in tags if str(t or "").strip()]:
+        return 400, {"ok": False, "error": "At least one tag is required."}
+    tags = [str(t).strip() for t in tags if str(t or "").strip()]
+    new_tag = str(body.get("new_tag") or "").strip()
+    if op == "rename" and not new_tag:
+        return 400, {"ok": False, "error": "Rename needs a new tag."}
+    service = str(body.get("service") or "my tags").strip() or "my tags"
+    raw_dry = body.get("dry_run", True)
+    if isinstance(raw_dry, str):
+        dry_run = raw_dry.strip().lower() not in ("false", "0", "no")
+    else:
+        dry_run = bool(raw_dry) if raw_dry is not None else True
+    try:
+        sample_limit = int(body.get("sample_limit", 50))
+    except (TypeError, ValueError):
+        sample_limit = 50
+    sample_limit = max(0, min(sample_limit, 500))
+    try:
+        from SYS.config import load_config
+        from cmdlet import _shared as sh
+
+        backend, _registry, exc = sh.get_preferred_store_backend(load_config(), instance, suppress_debug=True)
+    except Exception as err:  # pragma: no cover - defensive
+        return 500, {"ok": False, "error": f"Could not load store '{instance}': {err}"}
+    if backend is None:
+        detail = f": {exc}" if exc else ""
+        return 404, {"ok": False, "error": f"Store '{instance}' is not available{detail}."}
+    method = getattr(backend, "bulk_edit_tags", None)
+    if not callable(method):
+        plugin_name = str(getattr(backend, "STORE_TYPE", "") or instance)
+        return 404, {
+            "ok": False,
+            "unsupported": True,
+            "error": f"Bulk tag editing is not supported by '{plugin_name}'.",
+        }
+    try:
+        result = method(
+            query=query,
+            op=op,
+            tags=tags,
+            new_tag=new_tag or None,
+            service=service,
+            dry_run=dry_run,
+            sample_limit=sample_limit,
+        )
+    except ValueError as err:
+        return 400, {"ok": False, "error": str(err)}
+    except Exception as err:
+        return 502, {"ok": False, "error": f"Bulk tag edit failed: {err}"}
+    if not isinstance(result, dict):
+        return 502, {"ok": False, "error": "Store returned no result."}
+    payload: Dict[str, Any] = {"ok": True}
+    payload.update(result)
+    payload.setdefault("instance", instance)
+    payload["dry_run"] = dry_run
+    return 200, payload
+
+
 def debug_metadata_payload(instance: str, file_hash: str) -> tuple[int, Dict[str, Any]]:
     """Return (status, payload) with a store plugin's raw debug metadata for a hash.
 
@@ -4607,6 +4687,7 @@ class Handler(BaseHTTPRequestHandler):
             "/jobs/load",
             "/token",
             "/maintenance/restore-deleted-titles",
+            "/maintenance/bulk-tags",
         } and not path.startswith("/plugin/"):
             self._send(404, {"ok": False, "error": "Not found"})
             return
@@ -4784,6 +4865,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/maintenance/restore-deleted-titles":
                 status, payload = restore_deleted_titles_payload(body)
+                self._send(status, payload)
+                return
+            if path == "/maintenance/bulk-tags":
+                status, payload = bulk_tags_payload(body)
                 self._send(status, payload)
                 return
             if path == "/tags":
