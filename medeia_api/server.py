@@ -2832,6 +2832,49 @@ def _validate_title_tag_edit(action: str, tags: List[str], old: str = "", new: s
                 raise ValueError("Title cannot be empty.")
 
 
+def debug_metadata_payload(instance: str, file_hash: str) -> tuple[int, Dict[str, Any]]:
+    """Return (status, payload) with a store plugin's raw debug metadata for a hash.
+
+    Generic: any store backend that implements debug_metadata(hash) works.
+    Stores without it answer 404 with unsupported: true.
+    """
+    instance = str(instance or "").strip()
+    file_hash = str(file_hash or "").strip().lower()
+    if not instance or not file_hash:
+        return 400, {"ok": False, "error": "Debug metadata needs an instance and a hash."}
+    try:
+        from SYS.config import load_config
+        from cmdlet import _shared as sh
+
+        backend, _registry, exc = sh.get_preferred_store_backend(load_config(), instance, suppress_debug=True)
+    except Exception as err:  # pragma: no cover - defensive
+        return 500, {"ok": False, "error": f"Could not load store '{instance}': {err}"}
+    if backend is None:
+        detail = f": {exc}" if exc else ""
+        return 404, {"ok": False, "error": f"Store '{instance}' is not available{detail}."}
+    method = getattr(backend, "debug_metadata", None)
+    if not callable(method):
+        plugin_name = str(getattr(backend, "STORE_TYPE", "") or instance)
+        return 404, {
+            "ok": False,
+            "unsupported": True,
+            "error": f"Debug metadata is not supported by '{plugin_name}'.",
+        }
+    try:
+        result = method(file_hash)
+    except ValueError as err:
+        return 400, {"ok": False, "error": str(err)}
+    except Exception as err:
+        return 502, {"ok": False, "error": f"Could not fetch debug metadata: {err}"}
+    if not isinstance(result, dict):
+        return 502, {"ok": False, "error": "Store returned no debug metadata."}
+    payload: Dict[str, Any] = {"ok": True}
+    payload.update(result)
+    payload.setdefault("instance", instance)
+    payload.setdefault("hash", file_hash)
+    return 200, payload
+
+
 def edit_tags(body: Dict[str, Any]) -> Dict[str, Any]:
     action = str(body.get("action") or "").strip().lower()
     file_hash = str(body.get("hash") or "").strip()
@@ -4297,6 +4340,18 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             self._send(400, {"ok": False, "error": "Reader request needs a path or url."})
+            return
+        if path == "/debug-metadata":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            from urllib.parse import parse_qs
+
+            params = parse_qs(parsed_url.query)
+            instance_param = (params.get("instance") or params.get("store") or [""])[0]
+            hash_param = (params.get("hash") or params.get("file_hash") or [""])[0]
+            status, payload = debug_metadata_payload(instance_param, hash_param)
+            self._send(status, payload)
             return
         if path.startswith("/plugin/"):
             if not self._authorized():
