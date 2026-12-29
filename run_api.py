@@ -9,6 +9,7 @@ Usage:
     python run_api.py --start    # start the API detached in the background
     python run_api.py --status   # check whether the API is running
     python run_api.py --stop     # stop the running API
+    python run_api.py --start --host 0.0.0.0  # allow Tailscale/LAN access (saved)
 """
 
 from __future__ import annotations

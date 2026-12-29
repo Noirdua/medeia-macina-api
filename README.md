@@ -74,6 +74,31 @@ The default endpoint is `http://127.0.0.1:8765` (configurable via the `api`
 plugin settings in `medios.db` / `/plugins/config`). The installer enables the
 API plugin automatically; API-only installs do not need the CLI or GUI.
 
+
+### Connect from a phone, Tailscale, or LAN
+
+The API listens only on the local computer by default. To allow other devices,
+stop it and save a network bind host:
+
+```bash
+python run_api.py --stop
+python run_api.py --start --host 0.0.0.0
+```
+
+The setting persists across later starts. Enabling remote access this way
+requires an API token. On the other device, open the separately served Web GUI
+(for example http://<api-computer-ip>:5174) and enter
+http://<api-computer-ip>:8765 as the API URL. Allow the API port through the
+firewall if prompted.
+
+When network access is enabled and a token is configured, CORS automatically
+allows GUI origins on private LAN addresses, Tailscale addresses, Tailscale
+ts.net names, and this computer's own name. Every API request other than a CORS
+preflight still requires the token. Add other origins with allowed_origins in
+the api plugin settings or the comma-separated MEDEIA_API_ALLOWED_ORIGINS
+environment variable. Return to local-only access by stopping the API and
+starting it with --start --host 127.0.0.1.
+
 ## Frontends
 
 - `api` — API service only

@@ -3705,6 +3705,61 @@ def _normalize_origin(origin: str) -> str:
     return f"{scheme}://{host_fmt}"
 
 
+_PRIVATE_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",  # Tailscale
+        "169.254.0.0/16",
+        "fc00::/7",  # includes Tailscale fd7a:115c:a1e0::/48
+        "fe80::/10",
+    )
+)
+
+
+def _is_remote_bind(settings: Dict[str, Any]) -> bool:
+    bind_host = str(settings.get("host") or "127.0.0.1").strip().lower()
+    if bind_host in _WILDCARD_HOSTS:
+        return True
+    name = _extract_hostname(bind_host)
+    if not name or name in _LOOPBACK_HOSTS:
+        return False
+    try:
+        return not ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return True
+
+
+def _is_private_ip(hostname: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(hostname)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return any(addr in network for network in _PRIVATE_NETWORKS if network.version == addr.version)
+
+
+def _local_machine_name() -> str:
+    try:
+        return socket.gethostname().strip().lower().rstrip(".").split(".", 1)[0]
+    except OSError:
+        return ""
+
+
+def _is_own_machine_name(hostname: str) -> bool:
+    name = _local_machine_name()
+    if not name:
+        return False
+    if hostname in {name, f"{name}.local"}:
+        return True
+    # Tailscale MagicDNS: <device>.<tailnet>.ts.net
+    labels = hostname.split(".")
+    return len(labels) in {3, 4} and labels[0] == name and labels[-2:] == ["ts", "net"] and all(labels)
+
+
 def _is_allowed_host(host_header: str, settings: Dict[str, Any]) -> bool:
     hostname = _extract_hostname(host_header)
     if not hostname:
@@ -3726,6 +3781,8 @@ def _is_allowed_host(host_header: str, settings: Dict[str, Any]) -> bool:
         except Exception:
             continue
     bind_host = str(settings.get("host") or "127.0.0.1").strip().lower()
+    if _is_remote_bind(settings) and _is_own_machine_name(hostname):
+        return True
     if bind_host in _WILDCARD_HOSTS:
         return _is_ip_literal(hostname)
     bind_norm = _extract_hostname(bind_host)
@@ -3755,6 +3812,23 @@ def _is_allowed_origin(origin: str, settings: Dict[str, Any]) -> bool:
         bind_norm = _extract_hostname(bind_host)
         if bind_norm and hostname == bind_norm:
             return True
+    # The GUI runs on a separate port. When the API is exposed to the network
+    # and protected by a token, allow GUI pages served from Tailscale or LAN.
+    # Without a token, CORS remains the only barrier for simple browser reads,
+    # so keep the explicit allowlist.
+    if _is_remote_bind(settings) and str(settings.get("token") or "").strip():
+        raw = urlparse(str(origin or "").strip())
+        if raw.username is not None or raw.password is not None:
+            return False
+        if _is_private_ip(hostname) or _is_own_machine_name(hostname):
+            return True
+        labels = hostname.split(".")
+        if len(labels) in {3, 4} and labels[-2:] == ["ts", "net"] and all(labels):
+            return True
+        for item in settings.get("allowed_hosts") or ():
+            allowed = _extract_hostname(str(item or ""))
+            if allowed and hostname == allowed:
+                return True
     return False
 
 
@@ -3860,6 +3934,7 @@ class Handler(BaseHTTPRequestHandler):
         methods: Optional[str] = None,
         headers: Optional[str] = None,
     ) -> None:
+        self._cors_sent = True
         self.send_header("Vary", "Origin")
         origin = str(self.headers.get("Origin") or "").strip()
         if origin and _is_allowed_origin(origin, self.settings):
@@ -3869,6 +3944,33 @@ class Handler(BaseHTTPRequestHandler):
             if methods:
                 self.send_header("Access-Control-Allow-Methods", methods)
 
+    def send_response(self, code: int, message: Optional[str] = None) -> None:
+        self._response_started = code >= 200
+        self._cors_sent = False
+        super().send_response(code, message)
+
+    def end_headers(self) -> None:
+        if not getattr(self, "_cors_sent", False) and getattr(self, "headers", None) is not None:
+            self._send_cors_headers()
+        super().end_headers()
+
+    def handle_one_request(self) -> None:
+        self._response_started = False
+        self._cors_sent = False
+        try:
+            super().handle_one_request()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
+        except Exception as exc:
+            self.close_connection = True
+            logger.exception("Unhandled API request error")
+            if not getattr(self, "_response_started", False):
+                try:
+                    self._send(500, {"ok": False, "error": f"Internal server error: {exc}"})
+                    self.wfile.flush()
+                except OSError:
+                    pass
+
     def _send(self, status: int, payload: Dict[str, Any]) -> None:
         body = b"" if status == 204 else json.dumps(payload).encode("utf-8")
         self.send_response(status)
@@ -3876,9 +3978,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self._send_cors_headers(
-            headers="content-type, x-medeia-token",
+            headers="content-type, x-medeia-token, authorization, x-token",
             methods="GET, POST, OPTIONS",
         )
+        if self.command == "OPTIONS" and status == 204:
+            origin = str(self.headers.get("Origin") or "").strip()
+            if origin and _is_allowed_origin(origin, self.settings):
+                self.send_header("Access-Control-Max-Age", "600")
+                if str(self.headers.get("Access-Control-Request-Private-Network") or "").strip().lower() == "true":
+                    self.send_header("Access-Control-Allow-Private-Network", "true")
         self.end_headers()
         if body:
             self.wfile.write(body)
@@ -3900,7 +4008,7 @@ class Handler(BaseHTTPRequestHandler):
         if not token:
             return True
         header_token = str(self.headers.get("X-Medeia-Token") or "")
-        if header_token and hmac.compare_digest(header_token, token):
+        if header_token and hmac.compare_digest(header_token.encode("utf-8"), token.encode("utf-8")):
             return True
         if allow_query_token:
             try:
