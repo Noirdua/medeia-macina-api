@@ -2832,6 +2832,59 @@ def _validate_title_tag_edit(action: str, tags: List[str], old: str = "", new: s
                 raise ValueError("Title cannot be empty.")
 
 
+def restore_deleted_titles_payload(body: Dict[str, Any]) -> tuple[int, Dict[str, Any]]:
+    """Return (status, payload) for scanning/restoring deleted Hydrus title: tags.
+
+    Body: {"instance": str, "dry_run": bool (default true), "sample_limit": int}.
+    dry_run true only scans and previews; false adds the deleted titles back.
+    Stores without restore_deleted_titles answer 404 with unsupported: true.
+    """
+    instance = str(body.get("instance") or body.get("store") or "").strip()
+    if not instance:
+        return 400, {"ok": False, "error": "Restoring deleted titles needs an instance."}
+    raw_dry = body.get("dry_run", True)
+    if isinstance(raw_dry, str):
+        dry_run = raw_dry.strip().lower() not in ("false", "0", "no")
+    else:
+        dry_run = bool(raw_dry) if raw_dry is not None else True
+    try:
+        sample_limit = int(body.get("sample_limit", 50))
+    except (TypeError, ValueError):
+        sample_limit = 50
+    sample_limit = max(0, min(sample_limit, 500))
+    try:
+        from SYS.config import load_config
+        from cmdlet import _shared as sh
+
+        backend, _registry, exc = sh.get_preferred_store_backend(load_config(), instance, suppress_debug=True)
+    except Exception as err:  # pragma: no cover - defensive
+        return 500, {"ok": False, "error": f"Could not load store '{instance}': {err}"}
+    if backend is None:
+        detail = f": {exc}" if exc else ""
+        return 404, {"ok": False, "error": f"Store '{instance}' is not available{detail}."}
+    method = getattr(backend, "restore_deleted_titles", None)
+    if not callable(method):
+        plugin_name = str(getattr(backend, "STORE_TYPE", "") or instance)
+        return 404, {
+            "ok": False,
+            "unsupported": True,
+            "error": f"Restoring deleted titles is not supported by '{plugin_name}'.",
+        }
+    try:
+        result = method(dry_run=dry_run, sample_limit=sample_limit)
+    except ValueError as err:
+        return 400, {"ok": False, "error": str(err)}
+    except Exception as err:
+        return 502, {"ok": False, "error": f"Could not restore deleted titles: {err}"}
+    if not isinstance(result, dict):
+        return 502, {"ok": False, "error": "Store returned no result."}
+    payload: Dict[str, Any] = {"ok": True}
+    payload.update(result)
+    payload.setdefault("instance", instance)
+    payload["dry_run"] = dry_run
+    return 200, payload
+
+
 def debug_metadata_payload(instance: str, file_hash: str) -> tuple[int, Dict[str, Any]]:
     """Return (status, payload) with a store plugin's raw debug metadata for a hash.
 
@@ -4553,6 +4606,7 @@ class Handler(BaseHTTPRequestHandler):
             "/jobs/clear",
             "/jobs/load",
             "/token",
+            "/maintenance/restore-deleted-titles",
         } and not path.startswith("/plugin/"):
             self._send(404, {"ok": False, "error": "Not found"})
             return
@@ -4727,6 +4781,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/search":
                 self._send(200, run_search_command(body))
+                return
+            if path == "/maintenance/restore-deleted-titles":
+                status, payload = restore_deleted_titles_payload(body)
+                self._send(status, payload)
                 return
             if path == "/tags":
                 self._send(200, edit_tags(body))
