@@ -4437,6 +4437,18 @@ class Handler(BaseHTTPRequestHandler):
 
             self._send(200, {"ok": True, "settings": reader_settings(load_config())})
             return
+        if path == "/reader/djvu-status":
+            if not self._authorized(allow_query_token=True):
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._handle_reader_djvu_status()
+            return
+        if path == "/reader/djvu-text":
+            if not self._authorized(allow_query_token=True):
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._handle_reader_djvu_text()
+            return
         if path == "/reader/file":
             if not self._authorized(allow_query_token=True):
                 self._send(401, {"ok": False, "error": "Bad token"})
@@ -4466,6 +4478,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not is_book_filename(filename_param or target.name):
                     self._send(400, {"ok": False, "error": "Not a supported ebook file."})
                     return
+                if self._serve_reader_djvu_as_pdf(target, filename_param or target.name):
+                    return
                 self._serve_reader_path(
                     target,
                     content_type=book_mime_for_name(filename_param or target.name),
@@ -4482,6 +4496,8 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 except ValueError as exc:
                     self._send(400, {"ok": False, "error": str(exc)})
+                    return
+                if self._serve_reader_djvu_as_pdf(file_path, filename_param or filename, content_type):
                     return
                 self._serve_reader_path(
                     file_path,
@@ -4538,6 +4554,131 @@ class Handler(BaseHTTPRequestHandler):
             "auth": bool(str(self.settings.get("token") or "")),
             "versions": _dependency_versions(),
         })
+
+    def _reader_djvu_source(self, params):
+        """Resolve the DjVu source for reader requests.
+
+        Returns (source_path, display_name, hints) or sends an error and returns None.
+        """
+        try:
+            from plugins.foliate.reader_files import cached_remote_book, resolve_book_source
+        except Exception:
+            self._send(404, {"ok": False, "error": "Foliate plugin is not installed."})
+            return None
+        raw_path = str((params.get("path") or [""])[0]).strip()
+        raw_url = str((params.get("url") or [""])[0]).strip()
+        filename_param = str((params.get("filename") or [""])[0]).strip()
+        instance_param = str((params.get("instance") or [""])[0]).strip()
+        hash_param = str((params.get("hash") or [""])[0]).strip()
+        if raw_path:
+            target = resolve_view_file(raw_path)
+            if target is not None:
+                return target, filename_param or target.name, (filename_param, raw_path)
+            if not hash_param:
+                self._send(404, {"ok": False, "error": "File not found or outside allowed media folders."})
+                return None
+        if raw_url:
+            try:
+                file_path, content_type, filename = cached_remote_book(
+                    raw_url,
+                    instance=instance_param,
+                    filename_hint=filename_param,
+                )
+            except ValueError as exc:
+                self._send(400, {"ok": False, "error": str(exc)})
+                return None
+            return file_path, filename_param or filename, (filename_param, filename, raw_url, content_type)
+        if hash_param:
+            try:
+                source = resolve_book_source(file_hash=hash_param, instance=instance_param)
+            except ValueError as exc:
+                self._send(404, {"ok": False, "error": str(exc)})
+                return None
+            return source, filename_param or source.name, (filename_param,)
+        self._send(400, {"ok": False, "error": "Reader request needs a path, url, or hash."})
+        return None
+
+    def _serve_reader_djvu_as_pdf(self, source: Path, display_name: str, *hints: str) -> bool:
+        """Serve a DjVu book as a cached PDF for the built-in reader.
+
+        Returns False when the file is not DjVu so normal serving continues.
+        """
+        try:
+            from plugins.foliate.djvu import DjVuError, looks_like_djvu, pdf_filename_for, wait_for_djvu_pdf
+        except Exception:
+            return False
+        if not looks_like_djvu(source, display_name, *hints):
+            return False
+        try:
+            pdf_path = wait_for_djvu_pdf(source)
+        except DjVuError as exc:
+            self._send(exc.status, {"ok": False, "error": str(exc), "missing_djvulibre": exc.missing_tool})
+            return True
+        self._serve_reader_path(
+            pdf_path,
+            content_type="application/pdf",
+            filename=pdf_filename_for(display_name),
+            range_header=self.headers.get("Range"),
+        )
+        return True
+
+    def _handle_reader_djvu_status(self) -> None:
+        from urllib.parse import parse_qs
+
+        try:
+            from plugins.foliate.djvu import DjVuError, looks_like_djvu, prepare_djvu_pdf
+        except Exception:
+            self._send(404, {"ok": False, "error": "This foliate plugin does not support DjVu yet. Update the foliate plugin."})
+            return
+        params = parse_qs(urlparse(self.path).query)
+        resolved = self._reader_djvu_source(params)
+        if resolved is None:
+            return
+        source, display_name, hints = resolved
+        if not looks_like_djvu(source, display_name, *hints):
+            self._send(400, {"ok": False, "error": "This file is not a DjVu book."})
+            return
+        retry = str((params.get("retry") or [""])[0]).strip().lower() in {"1", "true", "yes"}
+        try:
+            status = prepare_djvu_pdf(source, start=True, retry=retry)
+        except DjVuError as exc:
+            self._send(exc.status, {"ok": False, "state": "error", "error": str(exc)})
+            return
+        payload = {
+            "ok": status.get("state") != "error",
+            "djvu": True,
+            "state": status.get("state"),
+            "page": int(status.get("page") or 0),
+            "pages": int(status.get("pages") or 0),
+            "cached": bool(status.get("cached")),
+        }
+        code = 200
+        if status.get("state") == "error":
+            payload["error"] = status.get("error")
+            payload["missing_djvulibre"] = bool(status.get("missing_tool"))
+            code = int(status.get("status") or 500)
+        self._send(code, payload)
+
+    def _handle_reader_djvu_text(self) -> None:
+        from urllib.parse import parse_qs
+
+        try:
+            from plugins.foliate.djvu import DjVuError, extract_djvu_text, looks_like_djvu
+        except Exception:
+            self._send(404, {"ok": False, "error": "This foliate plugin does not support DjVu yet. Update the foliate plugin."})
+            return
+        params = parse_qs(urlparse(self.path).query)
+        resolved = self._reader_djvu_source(params)
+        if resolved is None:
+            return
+        source, display_name, hints = resolved
+        if not looks_like_djvu(source, display_name, *hints):
+            self._send(400, {"ok": False, "error": "This file is not a DjVu book."})
+            return
+        try:
+            self._send(200, extract_djvu_text(source))
+        except DjVuError as exc:
+            self._send(exc.status, {"ok": False, "error": str(exc), "missing_djvulibre": exc.missing_tool})
 
     def _serve_reader_path(
         self,
