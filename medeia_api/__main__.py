@@ -21,6 +21,8 @@ Options:
   --start       Start the API server detached in the background
   --stop        Stop the running API server
   --status      Show whether the API server is running
+  --install-deps
+                Install missing DjVuLibre and exit (also retries a failed attempt)
   --host HOST   Save and use a bind host (0.0.0.0 for Tailscale/LAN,
                 127.0.0.1 for this computer only); combines with --start
   -h, --help    Show this help
@@ -34,6 +36,14 @@ def _status() -> int:
     port = int(settings.get("port") or 8765)
     if data:
         print(f"Medeia API is running at http://{host}:{port} (pid {data.get('pid', '?')})")
+        try:
+            info = data.get("djvulibre")
+            if isinstance(info, dict):
+                from medeia_api.djvulibre import describe
+
+                print(describe(info))
+        except Exception:
+            pass
         return 0
     print(f"Medeia API is not running (expected http://{host}:{port}).")
     return 1
@@ -166,6 +176,15 @@ def main() -> int:
         if result:
             return result
 
+    if "--install-deps" in args:
+        if args != ["--install-deps"]:
+            print("--install-deps cannot be combined with other options.\n", file=sys.stderr)
+            print(USAGE, file=sys.stderr)
+            return 2
+        from medeia_api.djvulibre import ensure_djvulibre
+        from medeia_api.runtime import workspace_root
+
+        return 0 if ensure_djvulibre(workspace_root(), force=True).get("installed") else 1
     if "--stop" in args:
         return stop_running()
     if "--status" in args:
@@ -191,6 +210,12 @@ def main() -> int:
     if not owns_listener():
         return 0
     _mark_warmup_started()
+    try:
+        from medeia_api.djvulibre import start_background_install
+
+        start_background_install()
+    except Exception as exc:
+        print(f"Could not start DjVuLibre setup: {exc}", file=sys.stderr)
     wait_for_shutdown()
     return 0
 

@@ -46,6 +46,36 @@ Medeia API URL and token and acts as an HTTP shell over that API. Use
 The same install instructions are available at the API root page when the API is
 running, for example `http://127.0.0.1:8765/`.
 
+### DjVuLibre (DjVu books)
+
+The installer for `--frontend api` and `--frontend both` also installs DjVuLibre,
+which converts DjVu books to PDF for the reader and extracts their text. If you
+are upgrading an existing install, the API checks for it on its next start and
+installs it in the background. The API keeps running if the installation fails.
+
+- **Windows:** `winget install --id DjVuLibre.DjView -e --silent --accept-package-agreements --accept-source-agreements`.
+  Windows may ask you to approve the installer. DjVuLibre is usually installed to
+  `C:\Program Files (x86)\DjVuLibre\`; the API adds the detected folder to its
+  own PATH, so no reboot is needed.
+- **Linux (Debian/Ubuntu/Raspberry Pi OS):** `apt-get install -y djvulibre-bin`,
+  automatically only when running as root or when `sudo` needs no password.
+  Otherwise the log shows the command to run.
+- **macOS:** `brew install djvulibre` if Homebrew is available.
+
+Automatic installation is attempted only once. If it fails, install DjVuLibre
+manually using the command above or download it from
+[SourceForge](https://sourceforge.net/projects/djvu/), then try the book again.
+To retry the automatic installation, or to install it yourself at any time:
+
+```bash
+python run_api.py --install-deps
+```
+
+`python run_api.py --status`, the API's `/status` response, and
+`Log/medeia-api.log` show whether DjVuLibre is available. To skip automatic
+installation on startup, set `MEDEIA_NO_AUTO_INSTALL_DJVULIBRE=1`; to skip it in
+the installer and on later starts, pass `--no-djvulibre` to `scripts/bootstrap.py`.
+
 ## Start the API
 
 Run from this repository after installing. `run_api.py` automatically uses the
@@ -55,6 +85,7 @@ repo `.venv` interpreter if it exists.
 python run_api.py            # foreground (Ctrl+C stops it)
 python run_api.py --start    # detached background process
 python run_api.py --status   # check if it is running
+python run_api.py --install-deps  # install or retry DjVuLibre
 python run_api.py --stop     # stop the background process
 ```
 
