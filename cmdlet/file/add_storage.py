@@ -69,6 +69,11 @@ def _stop_live_progress_for_terminal_render() -> None:
     if live_progress is None:
         return
 
+    # Headless progress has nothing to stop before rendering. The pipeline
+    # executor finishes it once the entire batch is done.
+    if isinstance(live_progress, models.HeadlessPipelineProgress):
+        return
+
     try:
         stage_ctx = ctx.get_stage_context()
         pipe_idx = getattr(stage_ctx, "pipe_index", None)

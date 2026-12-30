@@ -672,6 +672,18 @@ class Add_File(Cmdlet):
                     continue
 
                 pipe_obj.path = str(media_path)
+                try:
+                    file_progress = ctx.get_live_progress()
+                    if isinstance(file_progress, models.HeadlessPipelineProgress):
+                        progress_stage = ctx.get_stage_context()
+                        file_progress.begin_add_item(
+                            int(getattr(progress_stage, "pipe_index", 0) or 0),
+                            idx,
+                            total_items,
+                            source_path=media_path,
+                        )
+                except Exception:
+                    pass
 
                 allow_all_files = not bool(effective_storage_backend_name)
                 if not self._validate_source(media_path, allow_all_extensions=allow_all_files):
@@ -745,6 +757,12 @@ class Add_File(Cmdlet):
                     except Exception:
                         pass
                     collected_payloads.append(payload)
+                    try:
+                        file_progress = ctx.get_live_progress()
+                        if isinstance(file_progress, models.HeadlessPipelineProgress):
+                            file_progress.complete_saved_file(final_path)
+                    except Exception:
+                        pass
                     successes += 1
                     continue
 
@@ -810,6 +828,12 @@ class Add_File(Cmdlet):
                     except Exception:
                         pass
                 processed_items += 1
+                try:
+                    file_progress = ctx.get_live_progress()
+                    if isinstance(file_progress, models.HeadlessPipelineProgress):
+                        file_progress.end_add_item()
+                except Exception:
+                    pass
                 try:
                     pct = int(round((processed_items / max(1, total_items)) * 100))
                     progress.set_percent(pct)

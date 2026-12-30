@@ -1731,6 +1731,11 @@ class HeadlessPipelineProgress:
         self._done = [0 for _ in self._pipe_labels]
         self._percent = [0 for _ in self._pipe_labels]
         self._transfers: Dict[str, Dict[str, Any]] = {}
+        self._current_pipe = 0
+        self._file_transfers: Dict[str, Dict[str, Any]] = {}
+        self._transfer_aliases: Dict[str, str] = {}
+        self._file_paths: Dict[str, List[str]] = {}
+        self._current_add_item: Optional[Dict[str, Any]] = None
 
     def _label(self, index: int) -> str:
         if 0 <= index < len(self._pipe_labels):
@@ -1756,6 +1761,7 @@ class HeadlessPipelineProgress:
 
     def begin_pipe(self, pipe_index: int, *, total_items: int = 1, items_preview: Any = None) -> None:
         idx = int(pipe_index)
+        self._current_pipe = idx
         if 0 <= idx < len(self._totals):
             self._totals[idx] = max(1, int(total_items or 1))
             self._done[idx] = 0
@@ -1768,8 +1774,226 @@ class HeadlessPipelineProgress:
             percent_mode=True,
         )
 
+    @staticmethod
+    def _transfer_path(value: Any) -> str:
+        if not value or not isinstance(value, (str, os.PathLike)):
+            return ""
+        text = str(value)
+        if "://" in text:
+            return ""
+        try:
+            return os.path.abspath(os.path.expanduser(text))
+        except Exception:
+            return ""
+
+    def _track_file_stage(self, idx: int) -> bool:
+        return self._label(idx) in {"download", "upload", "add", "save"}
+
+    def _bind_file_path(self, path: str, label: str) -> None:
+        if path:
+            labels = self._file_paths.setdefault(path, [])
+            if label in labels:
+                labels.remove(label)
+            labels.append(label)
+
+    def _previous_file_transfer(self, path: str, idx: int) -> Optional[str]:
+        for label in reversed(self._file_paths.get(path, [])):
+            entry = self._file_transfers.get(label)
+            if entry is not None and idx not in entry["claimed"]:
+                return label
+        return None
+
+    def _unique_transfer_label(self, base: str) -> str:
+        base = str(base or "transfer")
+        if base not in self._file_transfers:
+            return base
+        path = Path(base)
+        n = 2
+        while True:
+            candidate = f"{path.stem} ({n}){path.suffix}"
+            if candidate not in self._file_transfers:
+                return candidate
+            n += 1
+
+    def _resolve_transfer_start(self, key: str) -> str:
+        idx = self._current_pipe
+        if not self._track_file_stage(idx):
+            return key
+        item = self._current_add_item
+        if item is not None and item["pipe"] == idx:
+            label = item.get("transfer") or self._previous_file_transfer(item.get("path", ""), idx)
+            if label is None:
+                # Reuse a previous stage's row when the destination kept the name.
+                for existing, entry in self._file_transfers.items():
+                    if (existing == key or entry["requested"] == key) and entry["claimed"] and idx not in entry["claimed"] and max(entry["claimed"]) < idx:
+                        label = existing
+                        break
+            if label is None:
+                label = self._unique_transfer_label(key)
+            item["transfer"] = label
+        else:
+            label = None
+            # A retry or another reporter for the same, not-yet-emitted download.
+            for existing, entry in self._file_transfers.items():
+                if entry["stage"] == idx and idx not in entry["claimed"] and entry["requested"] == key and self._label(idx) == "download":
+                    label = existing
+                    break
+            if label is None:
+                label = self._unique_transfer_label(key)
+        if label not in self._file_transfers:
+            self._file_transfers[label] = {
+                "requested": key,
+                "stage": idx,
+                "claimed": set(),
+                "total": 0,
+                "completed": 0,
+                "finished": False,
+            }
+        self._file_transfers[label]["stage"] = idx
+        self._transfer_aliases[key] = label
+        return label
+
+    def begin_add_item(self, pipe_index: int, index: int, total: int, *, source_path: Any = None) -> None:
+        idx = int(pipe_index)
+        path = self._transfer_path(source_path)
+        size: Optional[int] = None
+        try:
+            if path and Path(path).is_file():
+                size = int(Path(path).stat().st_size)
+        except OSError:
+            pass
+        self._current_add_item = {
+            "pipe": idx,
+            "index": int(index),
+            "total": int(total),
+            "path": path,
+            "size": size,
+            "transfer": self._previous_file_transfer(path, idx),
+            "recorded": False,
+        }
+
+    def end_add_item(self) -> None:
+        self._current_add_item = None
+
+    def complete_saved_file(self, path: Any) -> None:
+        # Record a saved file that is collected instead of emitted individually.
+        try:
+            self._record_file_transfer(self._current_pipe, {"path": str(path)} if path else {})
+        except Exception:
+            logger.exception("Failed to record file transfer progress")
+
+    def _record_file_transfer(self, idx: int, emitted: Any) -> None:
+        if not self._track_file_stage(idx):
+            return
+        if isinstance(emitted, dict):
+            get = emitted.get
+        elif isinstance(emitted, PipeObject):
+            get = lambda name, default=None: getattr(emitted, name, default)
+        else:
+            return
+
+        item = self._current_add_item
+        if item is not None and item["pipe"] != idx:
+            item = None
+        if item is not None and item["recorded"]:
+            return
+
+        output_path = self._transfer_path(get("path"))
+        source_path = item.get("path", "") if item is not None else ""
+        name = ""
+        for candidate in (source_path, output_path):
+            if candidate:
+                name = Path(candidate).name
+                break
+        size: Optional[int] = item.get("size") if item is not None else None
+        if size is None:
+            for candidate in (output_path, source_path):
+                try:
+                    if candidate and Path(candidate).is_file():
+                        size = int(Path(candidate).stat().st_size)
+                        break
+                except OSError:
+                    pass
+        if size is None:
+            for field_name in ("size", "size_bytes"):
+                value = get(field_name)
+                if isinstance(value, (int, float)) and value >= 0:
+                    size = int(value)
+                    break
+
+        label = item.get("transfer") if item is not None else None
+        if label is None:
+            label = self._previous_file_transfer(source_path, idx) if source_path else None
+        if label is None and self._label(idx) != "download" and output_path:
+            label = self._previous_file_transfer(output_path, idx)
+
+        if label is None:
+            pending = [
+                (existing, entry)
+                for existing, entry in self._file_transfers.items()
+                if entry["stage"] == idx and idx not in entry["claimed"]
+            ]
+            title = str(get("title") or "")
+            names = {x for x in (name, Path(name).stem, title) if x}
+            if output_path:
+                names.update({Path(output_path).name, Path(output_path).stem})
+            for existing, entry in pending:
+                if entry["requested"] in names or existing in names:
+                    label = existing
+                    break
+            if label is None and pending and self._label(idx) == "download":
+                # Some providers label their transfer without using the filename.
+                label = pending[0][0]
+
+        if label is None:
+            # Ignore non-file results such as opened remote URLs.
+            if size is None and not (output_path and item is not None):
+                if item is None or not (source_path or name):
+                    return
+            if not name:
+                name = str(get("title") or "file")
+            label = self._unique_transfer_label(name)
+            self._file_transfers[label] = {
+                "requested": name,
+                "stage": idx,
+                "claimed": set(),
+                "total": 0,
+                "completed": 0,
+                "finished": False,
+            }
+            self._emit_event("transfer-begin", label=label, total=size)
+
+        entry = self._file_transfers[label]
+        if size is None:
+            size = int(entry.get("total") or 0)
+        if (not entry["finished"]) or entry["total"] != size or entry["completed"] != size:
+            entry["completed"] = size
+            entry["total"] = size
+            self._emit_event(
+                "transfer",
+                label=label,
+                completed=size,
+                total=size,
+                percent=100,
+            )
+        if not entry["finished"]:
+            self._transfers.pop(label, None)
+            self._emit_event("transfer-finish", label=label)
+            entry["finished"] = True
+        entry["claimed"].add(idx)
+        entry["stage"] = idx
+        self._bind_file_path(source_path, label)
+        self._bind_file_path(output_path, label)
+        if item is not None:
+            item["transfer"] = label
+            item["recorded"] = True
+
     def on_emit(self, pipe_index: int, emitted: Any) -> None:
         idx = int(pipe_index)
+        try:
+            self._record_file_transfer(idx, emitted)
+        except Exception:
+            logger.exception("Failed to record file transfer progress")
         if 0 <= idx < len(self._done):
             self._done[idx] += 1
             total = max(1, self._totals[idx] or 1)
@@ -1803,8 +2027,17 @@ class HeadlessPipelineProgress:
 
     def set_pipe_status_text(self, pipe_index: int, text: str) -> None:
         idx = int(pipe_index)
-        self._emit_event("status", pipe_index=idx, pipe_label=self._label(idx), text=str(text or ""))
-
+        text = str(text or "")
+        item = self._current_add_item
+        if text and item is not None and item["pipe"] == idx and item["total"] > 1:
+            prefix = f"file {item['index']}/{item['total']}"
+            if not text.startswith("adding ") and f"{prefix} ·" not in text:
+                destination, sep, detail = text.partition(": ")
+                if sep and destination and len(destination) <= 80 and "/" not in destination and chr(92) not in destination:
+                    text = f"{destination}: {prefix} · {detail}"
+                else:
+                    text = f"{prefix} · {text}"
+        self._emit_event("status", pipe_index=idx, pipe_label=self._label(idx), text=text)
     def clear_pipe_status_text(self, pipe_index: int) -> None:
         return
 
@@ -1816,17 +2049,40 @@ class HeadlessPipelineProgress:
         self._emit_event("pipe-percent", pipe_index=idx, pipe_label=self._label(idx), percent=pct)
 
     def begin_transfer(self, *, label: str, total: Optional[int] = None) -> None:
-        key = str(label or "transfer")
+        key = self._resolve_transfer_start(str(label or "transfer"))
         self._transfers[key] = {"completed": 0, "total": int(total or 0)}
+        entry = self._file_transfers.get(key)
+        if entry is not None:
+            entry.update(completed=0, total=int(total or 0), finished=False)
         self._emit_event("transfer-begin", label=key, total=total)
 
-    def update_transfer(self, *, label: str, completed: Optional[int], total: Optional[int] = None) -> None:
+    def _mapped_transfer(self, label: str) -> str:
         key = str(label or "transfer")
+        return self._transfer_aliases.get(key, key)
+
+    def update_transfer(self, *, label: str, completed: Optional[int], total: Optional[int] = None) -> None:
+        original = str(label or "transfer")
+        key = self._mapped_transfer(original)
+        item = self._current_add_item
+        tracked = self._file_transfers.get(key)
+        if self._track_file_stage(self._current_pipe):
+            idx = self._current_pipe
+            if tracked is None:
+                key = self._resolve_transfer_start(original)
+            elif item is not None and item["pipe"] == idx:
+                if item.get("transfer") != key:
+                    key = self._resolve_transfer_start(original)
+            elif idx in tracked["claimed"] or (tracked["stage"] != idx):
+                key = self._resolve_transfer_start(original)
         entry = self._transfers.setdefault(key, {"completed": 0, "total": 0})
         if completed is not None:
             entry["completed"] = int(completed)
         if total:
             entry["total"] = int(total)
+        tracked = self._file_transfers.get(key)
+        if tracked is not None:
+            tracked["completed"] = entry["completed"]
+            tracked["total"] = entry["total"]
         percent = None
         if entry["total"] > 0:
             percent = max(0, min(100, int(round(entry["completed"] * 100 / entry["total"]))))
@@ -1839,8 +2095,10 @@ class HeadlessPipelineProgress:
         )
 
     def finish_transfer(self, *, label: str) -> None:
-        key = str(label or "transfer")
+        key = self._mapped_transfer(label)
         self._transfers.pop(key, None)
+        if key in self._file_transfers:
+            self._file_transfers[key]["finished"] = True
         self._emit_event("transfer-finish", label=key)
 
     def complete_all_pipes(self) -> None:
