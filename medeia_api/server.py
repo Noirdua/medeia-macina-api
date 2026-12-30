@@ -4547,12 +4547,19 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             self._send(401, {"ok": False, "error": "Bad token"})
             return
+        try:
+            from medeia_api.djvulibre import status as djvulibre_status
+
+            djvu_info = djvulibre_status()
+        except Exception as exc:
+            djvu_info = {"installed": False, "status": "unknown", "error": str(exc)}
         self._send(200, {
             "ok": True,
             "configured": True,
             "pid": os.getpid(),
             "auth": bool(str(self.settings.get("token") or "")),
             "versions": _dependency_versions(),
+            "djvulibre": djvu_info,
         })
 
     def _reader_djvu_source(self, params):
@@ -5393,6 +5400,14 @@ def start_background(*, quiet: bool = False) -> int:
     if existing_pythonpath:
         python_paths.append(existing_pythonpath)
     env["PYTHONPATH"] = os.pathsep.join(python_paths)
+    announce_djvu = False
+    if not quiet:
+        try:
+            from medeia_api.djvulibre import needs_first_install
+
+            announce_djvu = needs_first_install(root)
+        except Exception:
+            pass
     log_file = open(log_path, "a", encoding="utf-8")
     try:
         log_file.write(f"\n--- starting {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
@@ -5444,6 +5459,11 @@ def start_background(*, quiet: bool = False) -> int:
             port = int(settings.get("port") or 8765)
             print(f"Medeia API started at http://{host}:{port} (pid {data.get('pid', proc.pid)})")
             print(f"Log: {log_path}")
+            if announce_djvu:
+                notice = "DjVuLibre is missing; the API is installing it automatically in the background."
+                if os.name == "nt":
+                    notice += " Approve the Windows permission prompt if one appears."
+                print(notice + f" See {log_path} for the result.")
         return 0
     if proc.poll() is None:
         if not quiet:

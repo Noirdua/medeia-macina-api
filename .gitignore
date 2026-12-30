@@ -41,6 +41,9 @@ logs/*.log
 logs/*.status.json
 data/jobs_history.json
 data/jobs_history.json.*
+data/djvulibre-install.json
+data/djvulibre-install.json.*
+data/djvulibre-install.lock
 config_backups/
 .plugin-source/
 plugins/*

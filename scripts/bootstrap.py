@@ -36,6 +36,7 @@ Optional flags:
     --install-editable Install the project in editable mode (pip install -e .) for running tests
   --install-mpv      Install MPV player if not already installed (default)
   --no-mpv           Skip installing MPV player
+  --no-djvulibre     Skip installing DjVuLibre for reading DjVu books
   --install-deno     Install the Deno runtime using the official installer (default)
   --no-deno          Skip installing the Deno runtime
   --deno-version     Pin a specific Deno version to install (e.g., v1.34.3)
@@ -436,6 +437,31 @@ def _install_mpv() -> int:
         return 1
 
 
+def _install_djvulibre(repo_root: Path, skip: bool = False) -> None:
+    """Install DjVuLibre for the reader without failing the API installation."""
+    try:
+        import importlib.util
+
+        helper = Path(repo_root) / "medeia_api" / "djvulibre.py"
+        spec = importlib.util.spec_from_file_location("_medeia_bootstrap_djvulibre", str(helper))
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Could not load {helper}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        if skip:
+            if not all(module.detect().values()):
+                module.record_skipped(Path(repo_root))
+            return
+        module.ensure_djvulibre(Path(repo_root))
+    except Exception as exc:
+        print(
+            f"Warning: DjVuLibre setup failed ({exc}). Continuing installation.\n"
+            "Install DjVuLibre from https://sourceforge.net/projects/djvu/ "
+            "or run: python run_api.py --install-deps",
+            file=sys.stderr,
+        )
+
+
 def _install_deno(version: str | None = None) -> int:
     """Install Deno runtime for the current platform.
 
@@ -545,6 +571,11 @@ def main() -> int:
         "--no-mpv",
         action="store_true",
         help="Skip installing MPV player (opt out)"
+    )
+    parser.add_argument(
+        "--no-djvulibre",
+        action="store_true",
+        help="Skip installing DjVuLibre for reading DjVu books (opt out)",
     )
     deno_group = parser.add_mutually_exclusive_group()
     deno_group.add_argument(
@@ -2834,6 +2865,8 @@ exit $exitCode
         total_steps += 3
         if not getattr(args, "no_mpv", False):
             total_steps += 1
+        if should_install_deps and not getattr(args, "no_djvulibre", False):
+            total_steps += 1
         if getattr(args, "install_deno", False):
             total_steps += 1
         if args.install_hydrus_web_gui:
@@ -3067,6 +3100,14 @@ exit $exitCode
             pb.update("Setting up MPV media player...")
             if not _check_mpv_installed():
                 _install_mpv()
+
+        # DjVuLibre (API installs only; GUI-only and CLI-only installs exit earlier)
+        if should_install_deps:
+            if getattr(args, "no_djvulibre", False):
+                _install_djvulibre(Path(repo_root), skip=True)
+            else:
+                pb.update("Setting up DjVuLibre for DjVu books...")
+                _install_djvulibre(Path(repo_root))
 
         # 9. Deno
         install_deno_requested = bool(getattr(args, "install_deno", False))
