@@ -4261,12 +4261,30 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(204, {})
 
+    def do_HEAD(self) -> None:
+        # Media players probe stream links with HEAD before playing.
+        from .media_stream import is_stream_path
+
+        if is_stream_path(urlparse(self.path).path):
+            self.do_GET()
+            return
+        self.send_error(501, "Unsupported method ('HEAD')")
+
     def do_GET(self) -> None:
         if not self._host_allowed():
             self._send(403, {"ok": False, "error": "Host not allowed"})
             return
         parsed_url = urlparse(self.path)
         path = parsed_url.path
+        from .media_stream import is_stream_path, serve_media_stream
+        if is_stream_path(path):
+            # Client-device playback links (built by the mpv plugin) carry the
+            # token in the query, like /file.
+            if not self._authorized(allow_query_token=True):
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            serve_media_stream(self, path, parsed_url.query, head_only=self.command == "HEAD")
+            return
         if path in {"/", "/install", "/install/"}:
             try:
                 from .landing import render_landing_page
@@ -4683,6 +4701,7 @@ class Handler(BaseHTTPRequestHandler):
             "/upload/stage",
             "/upload/commit",
             "/mpv/play",
+            "/mpv/client-link",
             "/jobs/clear",
             "/jobs/load",
             "/token",
@@ -4978,6 +4997,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/upload/commit":
                 self._send(200, upload_commit(body))
+                return
+            if path in ("/mpv/client-link", "/plugin/mpv/client-link"):
+                # Ask the mpv plugin for a link that opens the item on the
+                # client device instead of launching mpv on this host.
+                delegated = _try_plugin_http_route(
+                    "mpv",
+                    "POST",
+                    "/client-link",
+                    body=body,
+                    headers={k: v for k, v in self.headers.items()},
+                )
+                if delegated is None:
+                    self._send(404, {"ok": False, "error": "The installed mpv plugin cannot build client links. Update the mpv plugin."})
+                    return
+                self._send(delegated[0], delegated[1])
                 return
             if path == "/mpv/play":
                 delegated = _try_plugin_http_route(
