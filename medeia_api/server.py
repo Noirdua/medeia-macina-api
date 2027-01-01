@@ -2965,6 +2965,82 @@ def bulk_tags_payload(body: Dict[str, Any]) -> tuple[int, Dict[str, Any]]:
     return 200, payload
 
 
+def _details_store_backend(instance: str):
+    """Resolve a store backend for details extras. Returns (backend, error_response)."""
+    try:
+        from SYS.config import load_config
+        from cmdlet import _shared as sh
+
+        backend, _registry, exc = sh.get_preferred_store_backend(load_config(), instance or None, suppress_debug=True)
+    except Exception as err:  # pragma: no cover - defensive
+        return None, (500, {"ok": False, "error": f"Could not load store '{instance}': {err}"})
+    if backend is None:
+        detail = f": {exc}" if exc else ""
+        return None, (404, {"ok": False, "error": f"Store '{instance}' is not available{detail}."})
+    return backend, None
+
+
+def details_extras_payload(instance: str, file_hash: str) -> tuple[int, Dict[str, Any]]:
+    """Notes and file relationships for the item details page.
+
+    Stores that cannot provide them answer 200 with supported: false so the GUI
+    simply hides the sections.
+    """
+    instance = str(instance or "").strip()
+    file_hash = str(file_hash or "").strip().lower()
+    if not file_hash:
+        return 400, {"ok": False, "error": "Details extras need a hash."}
+    backend, error = _details_store_backend(instance)
+    if error is not None:
+        status, payload = error
+        if status == 404:
+            return 200, {"ok": True, "supported": False, "notes": [], "relations": {"supported": False, "groups": []}, "reason": payload.get("error")}
+        return status, payload
+    store_type = str(getattr(backend, "STORE_TYPE", "") or "")
+    if store_type and store_type != "hydrusnetwork":
+        return 200, {"ok": True, "supported": False, "notes": [], "relations": {"supported": False, "groups": []}}
+    try:
+        from plugins.hydrusnetwork.details_extras import build_details_extras
+    except Exception:
+        return 200, {
+            "ok": True,
+            "supported": False,
+            "notes": [],
+            "relations": {"supported": False, "groups": []},
+            "reason": "Update the hydrusnetwork plugin to show notes and relations.",
+        }
+    try:
+        result = build_details_extras(backend, file_hash, instance)
+    except ValueError as err:
+        return 400, {"ok": False, "error": str(err)}
+    except Exception as err:
+        return 502, {"ok": False, "error": f"Could not load notes and relations: {err}"}
+    result.setdefault("instance", instance)
+    return 200, result
+
+
+def details_item_payload(instance: str, file_hash: str) -> tuple[int, Dict[str, Any]]:
+    """Build the item details view for a hash (used by links from Relations)."""
+    instance = str(instance or "").strip()
+    file_hash = str(file_hash or "").strip().lower()
+    if len(file_hash) != 64:
+        return 400, {"ok": False, "error": "Item details need a 64-character hash."}
+    backend, error = _details_store_backend(instance)
+    if error is not None:
+        return error
+    try:
+        metadata = backend.get_metadata(file_hash) or {}
+    except Exception as err:
+        return 502, {"ok": False, "error": f"Could not load item metadata: {err}"}
+    if not isinstance(metadata, dict) or not metadata:
+        return 404, {"ok": False, "error": "File not found in this store."}
+    item = dict(metadata)
+    item["hash"] = file_hash
+    item["instance"] = instance or str(getattr(backend, "NAME", "") or "")
+    item.setdefault("store", item["instance"])
+    return 200, _show_item(item, 1)
+
+
 def debug_metadata_payload(instance: str, file_hash: str) -> tuple[int, Dict[str, Any]]:
     """Return (status, payload) with a store plugin's raw debug metadata for a hash.
 
@@ -4513,6 +4589,67 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             self._send(400, {"ok": False, "error": "Reader request needs a path or url."})
+            return
+        if path == "/details/extras":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            from urllib.parse import parse_qs
+
+            params = parse_qs(parsed_url.query)
+            instance_param = (params.get("instance") or params.get("store") or [""])[0]
+            hash_param = (params.get("hash") or params.get("file_hash") or [""])[0]
+            status, payload = details_extras_payload(instance_param, hash_param)
+            self._send(status, payload)
+            return
+        if path == "/details/item":
+            if not self._authorized():
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            from urllib.parse import parse_qs
+
+            params = parse_qs(parsed_url.query)
+            instance_param = (params.get("instance") or params.get("store") or [""])[0]
+            hash_param = (params.get("hash") or params.get("file_hash") or [""])[0]
+            status, payload = details_item_payload(instance_param, hash_param)
+            self._send(status, payload)
+            return
+        if path == "/details/thumbnail":
+            if not self._authorized(allow_query_token=True):
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            from urllib.parse import parse_qs
+
+            params = parse_qs(parsed_url.query)
+            instance_param = (params.get("instance") or params.get("store") or [""])[0]
+            hash_param = (params.get("hash") or params.get("file_hash") or [""])[0]
+            backend, error = _details_store_backend(instance_param)
+            if error is not None:
+                self._send(error[0], error[1])
+                return
+            try:
+                from plugins.hydrusnetwork.details_extras import fetch_thumbnail
+            except Exception:
+                self._send(404, {"ok": False, "error": "Thumbnails need an updated hydrusnetwork plugin."})
+                return
+            try:
+                data, content_type = fetch_thumbnail(backend, hash_param)
+            except ValueError as err:
+                self._send(400, {"ok": False, "error": str(err)})
+                return
+            except FileNotFoundError as err:
+                self._send(404, {"ok": False, "error": str(err)})
+                return
+            except Exception as err:
+                self._send(502, {"ok": False, "error": f"Could not load thumbnail: {err}"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "private, max-age=600")
+            self._send_cors_headers()
+            self.end_headers()
+            self.wfile.write(data)
             return
         if path == "/debug-metadata":
             if not self._authorized():
