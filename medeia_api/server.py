@@ -4590,8 +4590,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(400, {"ok": False, "error": "Reader request needs a path or url."})
             return
+        if path in ("/reader/clips", "/reader/clip"):
+            if not self._authorized(allow_query_token=True):
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._handle_reader_clips_get(path)
+            return
         if path == "/details/extras":
-            if not self._authorized():
+            # The reader page passes its token in the query string, like /reader/file.
+            if not self._authorized(allow_query_token=True):
                 self._send(401, {"ok": False, "error": "Bad token"})
                 return
             from urllib.parse import parse_qs
@@ -4808,6 +4815,124 @@ class Handler(BaseHTTPRequestHandler):
             payload["missing_djvulibre"] = bool(status.get("missing_tool"))
             code = int(status.get("status") or 500)
         self._send(code, payload)
+
+    def _read_reader_json(self, limit: int):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            self._send(400, {"ok": False, "error": "Invalid Content-Length header."})
+            return None
+        if length < 0 or length > limit:
+            self._send(413, {"ok": False, "error": "Request body too large."})
+            return None
+        try:
+            body = json.loads((self.rfile.read(length) if length else b"{}").decode("utf-8") or "{}")
+        except Exception as exc:
+            self._send(400, {"ok": False, "error": str(exc)})
+            return None
+        if not isinstance(body, dict):
+            self._send(400, {"ok": False, "error": "Request body must be a JSON object."})
+            return None
+        return body
+
+    def _handle_reader_clips_save(self) -> None:
+        """Upload a reader screen clip (lossless PNG) to Hydrus and link it to the book."""
+        try:
+            from plugins.foliate.clips import ClipsError, save_clip
+        except Exception:
+            self._send(404, {"ok": False, "error": "This foliate plugin cannot save screen clips yet. Update the foliate plugin."})
+            return
+        body = self._read_reader_json(56 * 1024 * 1024)
+        if body is None:
+            return
+        try:
+            result = save_clip(
+                file_hash=str(body.get("hash") or ""),
+                instance=str(body.get("instance") or ""),
+                png=body.get("png"),
+                title=str(body.get("title") or ""),
+                location=str(body.get("location") or ""),
+                page=body.get("page") or "",
+                fraction=body.get("fraction"),
+                region=body.get("region"),
+                kind=str(body.get("kind") or ""),
+            )
+        except ClipsError as exc:
+            self._send(exc.status, {"ok": False, "error": str(exc)})
+            return
+        self._send(200, result)
+
+    def _handle_reader_clips_get(self, path: str) -> None:
+        """List a book's screen clips, or serve one clip image."""
+        from urllib.parse import parse_qs
+
+        try:
+            from plugins.foliate.clips import ClipsError, clip_image, list_clips
+        except Exception:
+            self._send(404, {"ok": False, "error": "This foliate plugin cannot list screen clips yet. Update the foliate plugin."})
+            return
+        params = parse_qs(urlparse(self.path).query)
+        first = lambda key: str((params.get(key) or [""])[0])
+        try:
+            if path == "/reader/clip":
+                image = clip_image(clip_hash=first("hash"), instance=first("instance"))
+                data = image["data"]
+                self.send_response(200)
+                self.send_header("Content-Type", image["mime"])
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "private, max-age=600")
+                self._send_cors_headers()
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            records = None
+            raw_records = first("records")
+            if raw_records:
+                try:
+                    records = json.loads(raw_records)
+                except ValueError:
+                    records = None
+            result = list_clips(file_hash=first("hash"), instance=first("instance"), records=records)
+        except ClipsError as exc:
+            self._send(exc.status, {"ok": False, "error": str(exc)})
+            return
+        self._send(200, result)
+
+    def _handle_reader_annotations_export(self) -> None:
+        """Write the reader's bookmarks, reading notes and highlights as the
+        readable Markdown Hydrus note "reading notes". Only that note is written."""
+        try:
+            from plugins.foliate.bookmarks import BookmarksError, export_annotations
+        except Exception:
+            self._send(404, {"ok": False, "error": "This foliate plugin cannot export reading notes yet. Update the foliate plugin."})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            self._send(400, {"ok": False, "error": "Invalid Content-Length header."})
+            return
+        if length < 0 or length > 4 * 1024 * 1024:
+            self._send(413, {"ok": False, "error": "Export body too large."})
+            return
+        try:
+            body = json.loads((self.rfile.read(length) if length else b"{}").decode("utf-8") or "{}")
+        except Exception as exc:
+            self._send(400, {"ok": False, "error": str(exc)})
+            return
+        if not isinstance(body, dict):
+            self._send(400, {"ok": False, "error": "Request body must be a JSON object."})
+            return
+        try:
+            result = export_annotations(
+                file_hash=str(body.get("hash") or body.get("file_hash") or ""),
+                instance=str(body.get("instance") or ""),
+                data=body.get("data"),
+                title=str(body.get("title") or "")[:300],
+            )
+        except BookmarksError as exc:
+            self._send(exc.status, {"ok": False, "error": str(exc)})
+            return
+        self._send(200, result)
 
     def _handle_reader_bookmarks(self, method: str) -> None:
         """Read or save ebook reader bookmarks in the Hydrus note "bookmarks".
@@ -5050,6 +5175,8 @@ class Handler(BaseHTTPRequestHandler):
             "/maintenance/restore-deleted-titles",
             "/maintenance/bulk-tags",
             "/reader/bookmarks",
+            "/reader/annotations/export",
+            "/reader/clips",
         } and not path.startswith("/plugin/"):
             self._send(404, {"ok": False, "error": "Not found"})
             return
@@ -5058,6 +5185,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(401, {"ok": False, "error": "Bad token"})
                 return
             self._handle_reader_bookmarks("POST")
+            return
+        if path == "/reader/clips":
+            if not self._authorized(allow_query_token=True):
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._handle_reader_clips_save()
+            return
+        if path == "/reader/annotations/export":
+            if not self._authorized(allow_query_token=True):
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._handle_reader_annotations_export()
             return
         if not self._authorized():
             self._send(401, {"ok": False, "error": "Bad token"})
