@@ -76,6 +76,14 @@ python run_api.py --install-deps
 installation on startup, set `MEDEIA_NO_AUTO_INSTALL_DJVULIBRE=1`; to skip it in
 the installer and on later starts, pass `--no-djvulibre` to `scripts/bootstrap.py`.
 
+## Reader details links
+
+The web GUI passes its own address to the book reader, so **Open details** returns to that GUI.
+Links to the API root such as `/?details=<sha256>&instance=rpi` redirect to the GUI.
+The API remembers allowed GUI addresses from the GUI's requests. To set the address explicitly,
+set `MEDEIA_GUI_URL` or `gui_url` in the api plugin settings (the existing `gui_origin` setting also works).
+If no GUI address is known, the API shows a small page with a link to the GUI.
+
 ## Start the API
 
 Run from this repository after installing. `run_api.py` automatically uses the
