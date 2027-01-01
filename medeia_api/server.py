@@ -4449,6 +4449,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._handle_reader_djvu_text()
             return
+        if path == "/reader/bookmarks":
+            if not self._authorized(allow_query_token=True):
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._handle_reader_bookmarks("GET")
+            return
         if path == "/reader/file":
             if not self._authorized(allow_query_token=True):
                 self._send(401, {"ok": False, "error": "Bad token"})
@@ -4666,6 +4672,57 @@ class Handler(BaseHTTPRequestHandler):
             code = int(status.get("status") or 500)
         self._send(code, payload)
 
+    def _handle_reader_bookmarks(self, method: str) -> None:
+        """Read or save ebook reader bookmarks in the Hydrus note "bookmarks".
+
+        Delegates to the foliate plugin (GET/POST /bookmarks). The reader page is
+        served by this API, so it calls this route with the same token it uses
+        for /reader/file.
+        """
+        from urllib.parse import parse_qs
+
+        try:
+            from plugins.foliate.bookmarks import BookmarksError, load_bookmarks, save_bookmarks
+        except Exception:
+            self._send(404, {"ok": False, "error": "This foliate plugin does not support bookmarks yet. Update the foliate plugin."})
+            return
+        try:
+            if method == "GET":
+                params = parse_qs(urlparse(self.path).query)
+                result = load_bookmarks(
+                    file_hash=str((params.get("hash") or params.get("file_hash") or [""])[0]),
+                    instance=str((params.get("instance") or [""])[0]),
+                )
+            else:
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except (TypeError, ValueError):
+                    self._send(400, {"ok": False, "error": "Invalid Content-Length header."})
+                    return
+                if length < 0 or length > 4 * 1024 * 1024:
+                    self._send(413, {"ok": False, "error": "Bookmarks body too large."})
+                    return
+                try:
+                    body = json.loads((self.rfile.read(length) if length else b"{}").decode("utf-8") or "{}")
+                except Exception as exc:
+                    self._send(400, {"ok": False, "error": str(exc)})
+                    return
+                if not isinstance(body, dict):
+                    self._send(400, {"ok": False, "error": "Request body must be a JSON object."})
+                    return
+                result = save_bookmarks(
+                    file_hash=str(body.get("hash") or body.get("file_hash") or ""),
+                    instance=str(body.get("instance") or ""),
+                    data=body.get("data"),
+                )
+        except BookmarksError as exc:
+            self._send(exc.status, {"ok": False, "error": str(exc)})
+            return
+        except Exception as exc:
+            self._send(500, {"ok": False, "error": str(exc)})
+            return
+        self._send(200, result)
+
     def _handle_reader_djvu_text(self) -> None:
         from urllib.parse import parse_qs
 
@@ -4855,8 +4912,15 @@ class Handler(BaseHTTPRequestHandler):
             "/token",
             "/maintenance/restore-deleted-titles",
             "/maintenance/bulk-tags",
+            "/reader/bookmarks",
         } and not path.startswith("/plugin/"):
             self._send(404, {"ok": False, "error": "Not found"})
+            return
+        if path == "/reader/bookmarks":
+            if not self._authorized(allow_query_token=True):
+                self._send(401, {"ok": False, "error": "Bad token"})
+                return
+            self._handle_reader_bookmarks("POST")
             return
         if not self._authorized():
             self._send(401, {"ok": False, "error": "Bad token"})
