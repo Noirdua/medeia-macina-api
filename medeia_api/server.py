@@ -199,6 +199,7 @@ def read_settings(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         "url": normalized_url,
         "allowed_origins": allowed_origins,
         "allowed_hosts": allowed_hosts,
+        "gui_url": str(os.environ.get("MEDEIA_GUI_URL") or block.get("gui_url") or gui_origin or "").strip(),
     }
 
 
@@ -4180,6 +4181,15 @@ class Handler(BaseHTTPRequestHandler):
     def _host_allowed(self) -> bool:
         return _is_allowed_host(str(self.headers.get("Host") or ""), self.settings)
 
+    def _remember_gui(self, value: str) -> None:
+        from .gui_redirect import remember_gui, request_url
+
+        remember_gui(
+            value,
+            request_url(str(self.headers.get("Host") or "")),
+            lambda origin: _is_allowed_origin(origin, self.settings),
+        )
+
     def _send_cors_headers(
         self,
         *,
@@ -4190,6 +4200,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Vary", "Origin")
         origin = str(self.headers.get("Origin") or "").strip()
         if origin and _is_allowed_origin(origin, self.settings):
+            self._remember_gui(origin)
             self.send_header("Access-Control-Allow-Origin", origin)
             if headers:
                 self.send_header("Access-Control-Allow-Headers", headers)
@@ -4361,6 +4372,32 @@ class Handler(BaseHTTPRequestHandler):
                 return
             serve_media_stream(self, path, parsed_url.query, head_only=self.command == "HEAD")
             return
+        if path == "/":
+            from .gui_redirect import details_response
+
+            details = details_response(
+                parsed_url.query,
+                self.settings,
+                str(self.headers.get("Host") or ""),
+                str(self.headers.get("Referer") or ""),
+                secure=str(self.headers.get("X-Forwarded-Proto") or "").lower() == "https",
+            )
+            if details is not None:
+                status, body = details
+                if status == 302:
+                    location = body.encode("ascii", "ignore").decode("ascii")
+                    if location != body:
+                        from urllib.parse import quote
+                        location = quote(body, safe=":/?&=%#[]@!$'()*+,;~-._")
+                    self.send_response(302)
+                    self.send_header("Location", location)
+                    self.send_header("Content-Length", "0")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Referrer-Policy", "no-referrer")
+                    self.end_headers()
+                else:
+                    self._send_html(body, status=status)
+                return
         if path in {"/", "/install", "/install/"}:
             try:
                 from .landing import render_landing_page
@@ -4480,6 +4517,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send_file(target)
             return
         if path in {"/reader.html", "/ebook-reader.js"} or path.startswith("/foliate/"):
+            if path == "/reader.html" and parsed_url.query:
+                from urllib.parse import parse_qs
+                gui = (parse_qs(parsed_url.query).get("gui") or [""])[0]
+                if gui:
+                    self._remember_gui(gui)
             self._serve_reader_asset(path)
             return
         if path == "/reader/config":
