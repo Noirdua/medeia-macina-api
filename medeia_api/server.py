@@ -4866,21 +4866,44 @@ class Handler(BaseHTTPRequestHandler):
         """List a book's screen clips, or serve one clip image."""
         from urllib.parse import parse_qs
 
+        def fail(status: int, message: str) -> None:
+            logger.warning("Reader clips request failed: %s", message, exc_info=True)
+            if getattr(self, "_response_started", False):
+                self.close_connection = True
+                return
+            self._send(status, {"ok": False, "error": message})
+
         try:
             from plugins.foliate.clips import ClipsError, clip_image, list_clips
         except Exception:
-            self._send(404, {"ok": False, "error": "This foliate plugin cannot list screen clips yet. Update the foliate plugin."})
+            fail(404, "This foliate plugin cannot list screen clips yet. Update the foliate plugin.")
             return
-        params = parse_qs(urlparse(self.path).query)
-        first = lambda key: str((params.get(key) or [""])[0])
         try:
+            params = parse_qs(urlparse(self.path).query)
+            first = lambda key: str((params.get(key) or [""])[0])
+            file_hash = (first("hash") or first("file_hash")).strip()
+            instance = (first("instance") or first("store")).strip()
             if path == "/reader/clip":
-                image = clip_image(clip_hash=first("hash"), instance=first("instance"))
+                opts = {"thumbnail": True} if first("thumbnail").lower() in ("1", "true") else {}
+                try:
+                    image = clip_image(clip_hash=file_hash, instance=instance, **opts)
+                except TypeError:
+                    if not opts:
+                        raise
+                    import inspect
+                    if "thumbnail" in inspect.signature(clip_image).parameters:
+                        raise
+                    image = clip_image(clip_hash=file_hash, instance=instance)
                 data = image["data"]
+                if isinstance(data, (bytearray, memoryview)):
+                    data = bytes(data)
+                if not isinstance(data, bytes) or not data:
+                    raise ClipsError("Hydrus returned an invalid clip image.", status=502)
                 self.send_response(200)
                 self.send_header("Content-Type", image["mime"])
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("Cache-Control", "private, max-age=600")
+                self.send_header("X-Content-Type-Options", "nosniff")
                 self._send_cors_headers()
                 self.end_headers()
                 self.wfile.write(data)
@@ -4892,11 +4915,14 @@ class Handler(BaseHTTPRequestHandler):
                     records = json.loads(raw_records)
                 except ValueError:
                     records = None
-            result = list_clips(file_hash=first("hash"), instance=first("instance"), records=records)
+            result = list_clips(file_hash=file_hash, instance=instance, records=records)
+            self._send(200, result)
         except ClipsError as exc:
-            self._send(exc.status, {"ok": False, "error": str(exc)})
-            return
-        self._send(200, result)
+            fail(exc.status, str(exc))
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
+        except Exception as exc:
+            fail(502, f"Could not load the clip ({type(exc).__name__}). See the API log.")
 
     def _handle_reader_annotations_export(self) -> None:
         """Write the reader's bookmarks, reading notes and highlights as the
