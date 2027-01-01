@@ -3016,6 +3016,9 @@ def details_extras_payload(instance: str, file_hash: str) -> tuple[int, Dict[str
         return 400, {"ok": False, "error": str(err)}
     except Exception as err:
         return 502, {"ok": False, "error": f"Could not load notes and relations: {err}"}
+    from .details_relations import normalize_details_relations
+
+    result = normalize_details_relations(result, file_hash)
     result.setdefault("instance", instance)
     return 200, result
 
