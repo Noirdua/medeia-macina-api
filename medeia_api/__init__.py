@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-__version__ = "1.0.4"
+__version__ = "1.1.0"
 
 API_CONFIG_SCHEMA = [
     {"key": "host", "label": "Bind host", "type": "string", "default": "127.0.0.1"},
