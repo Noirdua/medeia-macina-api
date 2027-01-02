@@ -3395,6 +3395,25 @@ def delete_items(body: Dict[str, Any]) -> Dict[str, Any]:
         _log(f"Bulk delete items: rows={raw_indices}")
     except Exception:
         pass
+    # Clean note links for the whole selection first, batched per instance, so
+    # deleting a clip also removes its entry from the source book's notes.
+    cleanup_warnings: List[str] = []
+    try:
+        from plugins.foliate.delete_cleanup import cleanup_before_delete
+    except Exception:
+        cleanup_before_delete = None
+    if cleanup_before_delete is not None:
+        grouped: Dict[str, List[str]] = {}
+        for file_hash, instance, plugin_name in identities:
+            if plugin_name and plugin_name != "hydrusnetwork":
+                continue
+            grouped.setdefault(instance, []).append(file_hash)
+        for instance, hashes in grouped.items():
+            try:
+                report = cleanup_before_delete(hashes, instance, delete_clips=bool(body.get("delete_clips")))
+                cleanup_warnings.extend(report.get("warnings") or [])
+            except Exception as exc:
+                cleanup_warnings.append(str(exc))
     for file_hash, instance, plugin_name in identities:
         if plugin_name and not _plugin_profile(plugin_name).get("delete"):
             skipped.append(f"{instance}:{file_hash[:8]}")
@@ -3427,6 +3446,8 @@ def delete_items(body: Dict[str, Any]) -> Dict[str, Any]:
         message += f" Skipped unsupported: {len(skipped)}."
     if failures:
         message += f" Failed: {len(failures)} ({', '.join(failures[:5])})."
+    if cleanup_warnings:
+        message += f" Note cleanup warnings: {len(cleanup_warnings)}."
     table_payload = _prune_shared_result_rows(deleted_identities)
     result: Dict[str, Any] = {
         "ok": bool(updated > 0 and not failures),
@@ -4641,6 +4662,17 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._handle_reader_clips_get(path)
             return
+        if path == "/details/delete-preview":
+            from urllib.parse import parse_qs
+            params = parse_qs(urlparse(self.path).query)
+            instance_param = str((params.get("instance") or [""])[0]).strip()
+            hashes_param = str((params.get("hashes") or params.get("hash") or [""])[0])
+            try:
+                from plugins.foliate.delete_cleanup import preview_delete
+                self._send(200, preview_delete(hashes=[h for h in hashes_param.split(",") if h.strip()], instance=instance_param))
+            except Exception as exc:
+                self._send(200, {"ok": True, "available": False, "clips": 0, "books": [], "error": str(exc)})
+            return
         if path == "/details/extras":
             # The reader page passes its token in the query string, like /reader/file.
             if not self._authorized(allow_query_token=True):
@@ -4880,6 +4912,35 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return body
 
+
+    def _handle_details_notes(self, delete: bool = False) -> None:
+        """Set or delete one named Hydrus note from the details page."""
+        try:
+            from plugins.foliate.details_notes import NotesError, delete_named_note, set_named_note
+        except Exception:
+            self._send(404, {"ok": False, "error": "This foliate plugin cannot edit notes yet. Update the foliate plugin."})
+            return
+        body = self._read_reader_json(1024 * 1024)
+        if body is None:
+            return
+        try:
+            args = {
+                "file_hash": str(body.get("hash") or ""),
+                "instance": str(body.get("instance") or ""),
+                "name": str(body.get("name") or ""),
+            }
+            if delete:
+                result = delete_named_note(**args)
+            else:
+                result = set_named_note(**args, text=body.get("text") if body.get("text") is not None else "")
+        except NotesError as exc:
+            self._send(exc.status, {"ok": False, "error": str(exc)})
+            return
+        except Exception as exc:
+            self._send(502, {"ok": False, "error": f"Could not update the note ({type(exc).__name__})."})
+            return
+        self._send(200, result)
+
     def _handle_reader_clips_save(self) -> None:
         """Upload a reader screen clip (lossless PNG) to Hydrus and link it to the book."""
         try:
@@ -4930,6 +4991,8 @@ class Handler(BaseHTTPRequestHandler):
             instance = (first("instance") or first("store")).strip()
             if path == "/reader/clip":
                 opts = {"thumbnail": True} if first("thumbnail").lower() in ("1", "true") else {}
+                if first("file_id").strip():
+                    opts["file_id"] = first("file_id").strip()
                 try:
                     image = clip_image(clip_hash=file_hash, instance=instance, **opts)
                 except TypeError:
@@ -5248,6 +5311,8 @@ class Handler(BaseHTTPRequestHandler):
             "/reader/bookmarks",
             "/reader/annotations/export",
             "/reader/clips",
+            "/details/notes",
+            "/details/notes/delete",
         } and not path.startswith("/plugin/"):
             self._send(404, {"ok": False, "error": "Not found"})
             return
@@ -5268,6 +5333,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(401, {"ok": False, "error": "Bad token"})
                 return
             self._handle_reader_annotations_export()
+            return
+        if path in ("/details/notes", "/details/notes/delete"):
+            self._handle_details_notes(delete=path.endswith("/delete"))
             return
         if not self._authorized():
             self._send(401, {"ok": False, "error": "Bad token"})
@@ -5529,7 +5597,15 @@ class Handler(BaseHTTPRequestHandler):
                     _log(f"Delete item: plugin={plugin_name} instance={instance} hash={file_hash}")
                 except Exception:
                     pass
-                if not bool(deleter(file_hash, store_name=instance or None, reason="Deleted from Medeia GUI")):
+                delete_kwargs = {"store_name": instance or None, "reason": "Deleted from Medeia GUI"}
+                if body.get("delete_clips"):
+                    delete_kwargs["delete_clips"] = True
+                try:
+                    deleted_ok = bool(deleter(file_hash, **delete_kwargs))
+                except TypeError:
+                    delete_kwargs.pop("delete_clips", None)
+                    deleted_ok = bool(deleter(file_hash, **delete_kwargs))
+                if not deleted_ok:
                     raise ValueError("Item deletion failed.")
                 message = f"Deleted {plugin_name} item {file_hash[:12]}… (including trash)."
                 table_payload = _prune_shared_result_rows({(file_hash, instance)})
