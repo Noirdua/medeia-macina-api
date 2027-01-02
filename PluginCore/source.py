@@ -184,8 +184,7 @@ def _rmtree(path: Path) -> None:
         shutil.rmtree(path, onerror=_onerror)
 
 
-def _clone_source(url: str, dest: Path, branch: str) -> None:
-    _rmtree(dest)
+def _clone_source_into(url: str, dest: Path, branch: str) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     requested = str(branch or "").strip()
     try:
@@ -212,6 +211,49 @@ def _clone_source(url: str, dest: Path, branch: str) -> None:
             raise RuntimeError(
                 f"Plugin source branch {requested!r} was not cloned (got {actual!r})"
             ) from exc
+
+
+def _clone_source(url: str, dest: Path, branch: str) -> None:
+    """Clone the source cache separately and replace the old cache only on success."""
+    import tempfile
+    from PluginCore import plugin_update as update
+
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    transaction = Path(tempfile.mkdtemp(prefix=".mm-clone-", dir=str(dest.parent)))
+    fresh = transaction / "new"
+    backup = transaction / "old"
+    retained = False
+    try:
+        _clone_source_into(url, fresh, branch)
+        had_dest = update.exists(dest)
+        try:
+            if had_dest:
+                update.retry_fs(os.replace, dest, backup, path=dest)
+            try:
+                update.retry_fs(os.replace, fresh, dest, path=dest)
+            except BaseException:
+                if had_dest:
+                    try:
+                        update.retry_fs(os.replace, backup, dest, path=dest)
+                    except BaseException as rollback_exc:
+                        retained = True
+                        raise update.PluginUpdateError(
+                            f"Could not restore plugin source cache '{dest}': {rollback_exc}. "
+                            f"The previous cache is in '{backup}'."
+                        ) from rollback_exc
+                raise
+        except OSError as exc:
+            if isinstance(exc, update.PluginUpdateError):
+                raise
+            if update.is_lock_error(exc):
+                raise update.PluginUpdateError(
+                    update.locked_message(dest, exc) + " The previous source cache was kept."
+                ) from exc
+            raise
+    finally:
+        if not retained:
+            update.cleanup(transaction)
 
 
 # Reuse a recently synced plugin source instead of hitting the network again.
@@ -692,6 +734,8 @@ def _is_preserved_plugin_file(name: str) -> bool:
 
 
 def _fingerprint_skip(rel: Path) -> bool:
+    if rel.as_posix() == ".medeia-plugin-files.json":
+        return True
     if any(part in _FINGERPRINT_SKIP_PARTS for part in rel.parts):
         return True
     if _is_preserved_plugin_file(rel.name):
@@ -750,14 +794,21 @@ def _plugins_differ(src: Path, dest: Path) -> bool:
             return _plugin_fingerprint(src) != _plugin_fingerprint(dest)
     if not src.is_dir() or not dest.is_dir():
         return True
+    from PluginCore import plugin_update as update
+
+    protection = update.Protection(dest)
     src_files: Dict[str, Path] = {}
-    for child in src.rglob("*"):
-        if not child.is_file():
-            continue
-        rel = child.relative_to(src)
+    source_files, _ = update.scan_source(src)
+    for rel_text, child in source_files.items():
+        rel = Path(rel_text)
         if _fingerprint_skip(rel):
             continue
-        src_files[rel.as_posix()] = child
+        if protection.directory(rel):
+            continue
+        dest_file = dest / rel
+        if protection.file(rel) and dest_file.exists():
+            continue
+        src_files[rel_text] = child
     for rel_text, src_file in src_files.items():
         dest_file = dest / rel_text
         if not dest_file.is_file():
@@ -772,48 +823,92 @@ def _plugins_differ(src: Path, dest: Path) -> bool:
                 return True
         except Exception:
             return True
-    for child in dest.rglob("*"):
-        if not child.is_file():
+    manifest = update.read_manifest(dest)
+    try:
+        installed = update.scan_installed(dest, protection)
+    except OSError:
+        return True
+    source_keys = {update.key(Path(rel)) for rel in source_files}
+    for rel_text in installed:
+        rel = Path(rel_text)
+        if update.key(rel) in source_keys or _fingerprint_skip(rel):
             continue
-        rel = child.relative_to(dest)
-        if rel.as_posix() in src_files or _fingerprint_skip(rel):
-            continue
-        if child.suffix.lower() in _PLUGIN_SOURCE_SUFFIXES:
+        if update.is_stale(dest, rel, manifest, protection):
             return True
     return False
 
 
 def _copy_plugin(src: Path, dest: Path) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    kept: List[Tuple[Path, bytes]] = []
-    if dest.is_dir():
-        for child in dest.rglob("*"):
-            if child.is_file() and _is_preserved_plugin_file(child.name):
+    """Install or update plugin source in place without deleting user data."""
+    from PluginCore.plugin_update import copy_plugin
+
+    copy_plugin(src, dest)
+
+
+def _install_and_reload(
+    src: Path,
+    dest: Path,
+    refresh: Callable[[str], bool],
+    *,
+    local: bool = False,
+    progress: Optional[Callable[[str], None]] = None,
+    emit: Optional[Callable[[str], None]] = None,
+    name: str = "",
+) -> Dict[str, Any]:
+    from PluginCore.plugin_update import UPDATE_LOCK
+    from PluginCore.plugin_update_lifecycle import finish, prepare
+
+    with UPDATE_LOCK:
+        state: Dict[str, Any] = {}
+        copied = False
+        key = dest.name if local else (src.stem if src.is_file() else src.name)
+        try:
+            try:
+                state = prepare(dest)
+            except Exception as exc:
+                state = getattr(exc, "update_state", {}) or {}
+                raise
+            _copy_plugin(src, dest)
+            copied = True
+            key = dest.name if local else (dest.stem if dest.is_file() else dest.name)
+            refresh(key)
+            if emit is not None:
+                emit(f"Installing dependencies for {name}...")
+            deps = install_plugin_dependencies(dest, progress=progress)
+            # Dependencies are installed after the first reload. Re-import so
+            # newly installed packages are visible and a plugin that failed
+            # to import before its requirements existed gets loaded now.
+            try:
+                import importlib
+
+                importlib.invalidate_caches()
+            except Exception:
+                pass
+            if deps.get("requirements"):
                 try:
-                    kept.append((child.relative_to(dest), child.read_bytes()))
+                    second = prepare(dest)
+                except Exception as exc:
+                    second = getattr(exc, "update_state", {}) or {}
+                    for field in ("stopped", "torrent_running"):
+                        state[field] = bool(state.get(field) or second.get(field))
+                    raise
+                for field in ("stopped", "torrent_running"):
+                    state[field] = bool(state.get(field) or second.get(field))
+                refresh(key)
+            return deps
+        except BaseException:
+            if not copied and state.get("stopped"):
+                try:
+                    refresh(dest.stem if dest.is_file() else dest.name)
                 except Exception:
                     pass
-    if dest.exists():
-        if dest.is_file():
-            try:
-                dest.unlink()
-            except PermissionError:
-                os.chmod(dest, stat.S_IWRITE)
-                dest.unlink()
-        else:
-            _rmtree(dest)
-    if src.is_file():
-        shutil.copy2(src, dest)
-        return
-    shutil.copytree(src, dest, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
-    for rel, data in kept:
-        target = dest / rel
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if not target.exists():
-                target.write_bytes(data)
-        except Exception:
-            pass
+            raise
+        finally:
+            if state:
+                if copied:
+                    finish(dest, state)
+                elif state.get("stopped"):
+                    finish(dest, state)
 
 
 def _local_source_differs_hint(plugin_name: str, dest_fp: str) -> str:
@@ -908,17 +1003,9 @@ def install_local_plugin_folder(
     try:
         deps: Dict[str, Any] = {"ok": True, "detail": ""}
         if not same:
-            _copy_plugin(src, dest)
-            refresh_local_plugin(dest.name)
-            deps = install_plugin_dependencies(dest, progress=progress)
-            try:
-                import importlib
-
-                importlib.invalidate_caches()
-            except Exception:
-                pass
-            if deps.get("requirements"):
-                refresh_local_plugin(dest.name)
+            deps = _install_and_reload(
+                src, dest, refresh_local_plugin, local=True, progress=progress
+            )
         if not existed:
             status = "installed"
             detail = f"installed {src_ver or 'ok'}"
@@ -1005,22 +1092,14 @@ def install_from_catalog(
         try:
             deps: Dict[str, Any] = {"ok": True, "detail": ""}
             if not same:
-                _copy_plugin(src, dest)
-                plugin_key = dest.stem if dest.is_file() else dest.name
-                refresh_local_plugin(plugin_key)
-                emit(f"Installing dependencies for {name}...")
-                deps = install_plugin_dependencies(dest, progress=progress)
-                # Dependencies are installed after the first reload. Re-import so
-                # newly installed packages are visible and a plugin that failed
-                # to import before its requirements existed gets loaded now.
-                try:
-                    import importlib
-
-                    importlib.invalidate_caches()
-                except Exception:
-                    pass
-                if deps.get("requirements"):
-                    refresh_local_plugin(plugin_key)
+                deps = _install_and_reload(
+                    src,
+                    dest,
+                    refresh_local_plugin,
+                    progress=progress,
+                    emit=emit,
+                    name=name,
+                )
             if not existed:
                 status = "installed"
                 detail = f"installed {src_ver or 'ok'}"

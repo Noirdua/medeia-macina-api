@@ -1110,7 +1110,44 @@ def main() -> int:
                     "logs.db*",
                     ".plugin-source",
                 )
-                shutil.copytree(source_path, destination, ignore=ignore)
+                # Copy into a separate directory first. If copying fails, the
+                # destination remains available for another bootstrap attempt.
+                staging = Path(tempfile.mkdtemp(prefix=".mm-bootstrap-", dir=str(destination.parent)))
+                copied = False
+                try:
+                    staged_copy = staging / "copy"
+                    shutil.copytree(source_path, staged_copy, ignore=ignore, dirs_exist_ok=True)
+                    for attempt in range(5):
+                        try:
+                            # Never replace a destination that appeared or gained
+                            # content while the copy was being prepared.
+                            if destination.exists():
+                                if destination.is_symlink() or not destination.is_dir() or any(destination.iterdir()):
+                                    raise OSError(f"{destination} already exists and is not empty.")
+                                destination.rmdir()
+                            os.replace(staged_copy, destination)
+                            copied = True
+                            break
+                        except PermissionError:
+                            if attempt == 4:
+                                raise PermissionError(
+                                    f"Could not copy {label} to '{destination}': the directory may be locked. "
+                                    "Stop the API with 'python run_api.py --stop' and retry bootstrap."
+                                )
+                            time.sleep(0.1 * (2 ** attempt))
+                finally:
+                    # Read-only git objects on Windows need write permission
+                    # before the unused staging directory can be removed.
+                    def remove_staging(func, name, _exc):
+                        try:
+                            os.chmod(name, 0o700)
+                            func(name)
+                        except Exception:
+                            pass
+
+                    shutil.rmtree(staging, onerror=remove_staging)
+                if not copied:
+                    return None
                 return destination
             print(f"Cloning {label} from {value} into {destination}...")
             if not _clone_repo(value, destination, depth=1):
